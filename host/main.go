@@ -1,0 +1,451 @@
+// quest-remote-host shares this Mac's main display with the Quest Remote app.
+//
+// It listens only on this machine's Tailscale address (and loopback, for local
+// testing) and accepts a connection only from a device owned by the same
+// Tailscale user, so "signed in to my tailnet" is the whole access model.
+//
+// Wire format, one TCP connection per session:
+//
+//	client -> host   one JSON line: {"h":1080,"fps":60,"kbps":15000}
+//	host -> client   one JSON line: {"w":1920,"h":1080,...}, then raw H.264 (Annex B)
+//	client -> host   JSON lines with pointer and key events, for the whole session
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const port = 47800
+
+var tailscaleCLIs = []string{
+	"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+	"/opt/homebrew/bin/tailscale",
+	"/usr/local/bin/tailscale",
+}
+
+var ffmpegPaths = []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"}
+
+func firstExisting(paths []string) (string, error) {
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("none of %v exist", paths)
+}
+
+func tailscale(args ...string) ([]byte, error) {
+	cli, err := firstExisting(tailscaleCLIs)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, cli, args...).Output()
+}
+
+// self returns this machine's tailnet address and the id of the user it
+// belongs to.
+func self() (ip string, userID int64, err error) {
+	out, err := tailscale("status", "--json")
+	if err != nil {
+		return "", 0, err
+	}
+	var st struct {
+		Self struct {
+			UserID       int64
+			TailscaleIPs []string
+		}
+	}
+	if err := json.Unmarshal(out, &st); err != nil {
+		return "", 0, err
+	}
+	if len(st.Self.TailscaleIPs) == 0 {
+		return "", 0, errors.New("tailscale has no address yet")
+	}
+	return st.Self.TailscaleIPs[0], st.Self.UserID, nil
+}
+
+// allowed reports whether the peer may control this machine: loopback, or a
+// tailnet device owned by the same user as this one.
+func allowed(remote net.Addr, ownerID int64) (who string, ok bool) {
+	tcp, isTCP := remote.(*net.TCPAddr)
+	if !isTCP {
+		return "", false
+	}
+	if tcp.IP.IsLoopback() {
+		return "loopback", true
+	}
+	out, err := tailscale("whois", "--json", tcp.String())
+	if err != nil {
+		return "", false
+	}
+	var w struct {
+		Node        struct{ ComputedName string }
+		UserProfile struct {
+			ID        int64
+			LoginName string
+		}
+	}
+	if err := json.Unmarshal(out, &w); err != nil {
+		return "", false
+	}
+	return w.Node.ComputedName, w.UserProfile.ID != 0 && w.UserProfile.ID == ownerID
+}
+
+type hello struct {
+	// Audio marks a second connection that carries sound instead of video.
+	Audio bool `json:"audio"`
+	// Cmd marks a short request. "displays", "add", "remove" and "main" are
+	// about displays and are answered with one JSON line listing them; "app"
+	// and "apk" are for the headset app updating itself (see serveApp).
+	Cmd string `json:"cmd"`
+	ID  uint32 `json:"id"`
+	W   int    `json:"w"`
+	// Display is the screen to stream; 0 means the main one.
+	Display uint32 `json:"display"`
+	H       int    `json:"h"`
+	FPS     int    `json:"fps"`
+	Kbps    int    `json:"kbps"`
+}
+
+type header struct {
+	W       int    `json:"w"`
+	H       int    `json:"h"`
+	FPS     int    `json:"fps"`
+	Display uint32 `json:"display"`
+	Screen  bool   `json:"screen"`  // false: macOS Screen Recording permission missing
+	Control bool   `json:"control"` // false: macOS Accessibility permission missing
+}
+
+type event struct {
+	T  string  `json:"t"` // m move, b button, s scroll, k key, u text
+	S  string  `json:"s"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	B  int     `json:"b"`
+	D  bool    `json:"d"`
+	DX float64 `json:"dx"`
+	DY float64 `json:"dy"`
+	C  int     `json:"c"`
+	M  int     `json:"m"`
+}
+
+// One viewer per display: a new session for a display ends its previous one.
+var (
+	sessMu     sync.Mutex
+	sessCancel = map[uint32]context.CancelFunc{}
+)
+
+func serve(conn net.Conn, who string) {
+	defer conn.Close()
+	if tc, ok := conn.(*net.TCPConn); ok {
+		tc.SetNoDelay(true)
+	}
+	rd := bufio.NewReader(conn)
+	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := rd.ReadBytes('\n')
+	if err != nil {
+		return
+	}
+	conn.SetReadDeadline(time.Time{})
+	h := hello{H: 1080, FPS: 60, Kbps: 15000}
+	json.Unmarshal(line, &h)
+	if h.Audio {
+		serveAudio(conn, who)
+		return
+	}
+	if h.Cmd == "app" || h.Cmd == "apk" {
+		serveApp(conn, who, h.Cmd == "apk")
+		return
+	}
+	if h.Cmd != "" {
+		serveCommand(conn, who, h)
+		return
+	}
+	h.H = min(max(h.H, 480), 2160)
+	h.FPS = min(max(h.FPS, 15), 60)
+	h.Kbps = min(max(h.Kbps, 1000), 80000)
+
+	disp, ok := findDisplay(h.Display)
+	if !ok {
+		log.Printf("%s asked for display %d, which does not exist", who, h.Display)
+		return
+	}
+	outH := min(h.H, disp.H) &^ 1
+	outW := (disp.W * outH / disp.H) &^ 1
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sessMu.Lock()
+	if old := sessCancel[disp.ID]; old != nil {
+		old()
+	}
+	sessCancel[disp.ID] = cancel
+	sessMu.Unlock()
+
+	// The display is kept awake all along (see main); this wakes it if the
+	// user put it to sleep by hand.
+	exec.Command("/usr/bin/caffeinate", "-u", "-t", "2").Start()
+
+	// The real screen comes from the qr-capture helper next to this binary
+	// (ScreenCaptureKit + the hardware encoder). Without the Screen Recording
+	// permission, or if the helper fails, send a test pattern instead: the
+	// viewer then shows that the link works and only the permission is missing.
+	run := func(bin string, args ...string) (*exec.Cmd, io.ReadCloser, error) {
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Stderr = log.Writer()
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			return nil, nil, err
+		}
+		return cmd, out, cmd.Start()
+	}
+	var (
+		cmd    *exec.Cmd
+		video  io.ReadCloser
+		screen bool
+		n0     int
+	)
+	first := make([]byte, 64<<10)
+	if exe, err := os.Executable(); err == nil && canSeeScreen() {
+		cmd, video, err = run(filepath.Join(filepath.Dir(exe), "qr-capture"),
+			fmt.Sprint(outW), fmt.Sprint(outH), fmt.Sprint(h.FPS), fmt.Sprint(h.Kbps), fmt.Sprint(disp.ID))
+		if err != nil {
+			log.Printf("qr-capture: %v", err)
+		} else {
+			got := make(chan int, 1)
+			go func(r io.Reader) {
+				n, _ := r.Read(first)
+				got <- n
+			}(video)
+			select {
+			case n0 = <-got:
+			case <-time.After(4 * time.Second):
+			}
+			if screen = n0 > 0; !screen {
+				log.Printf("qr-capture produced no video; sending the test pattern")
+				cmd.Process.Kill()
+				cmd.Wait()
+			}
+		}
+	}
+	if !screen {
+		ffmpeg, err := firstExisting(ffmpegPaths)
+		if err != nil {
+			log.Printf("ffmpeg: %v", err)
+			return
+		}
+		rate := fmt.Sprintf("%dk", h.Kbps)
+		cmd, video, err = run(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+			"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=%d", outW, outH, h.FPS),
+			"-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", rate, "-bf", "0",
+			"-g", fmt.Sprint(h.FPS*10), "-flush_packets", "1", "-f", "h264", "pipe:1")
+		if err != nil {
+			log.Printf("ffmpeg start: %v", err)
+			return
+		}
+	}
+	defer cmd.Wait()
+
+	hdr, _ := json.Marshal(header{Display: disp.ID, W: outW, H: outH, FPS: h.FPS, Screen: screen, Control: canControl()})
+	if _, err := conn.Write(append(hdr, '\n')); err != nil {
+		return
+	}
+	log.Printf("session start: %s, display %d, %dx%d@%d %dkbps (screen=%v control=%v)",
+		who, disp.ID, outW, outH, h.FPS, h.Kbps, screen, canControl())
+	if _, err := conn.Write(first[:n0]); err != nil {
+		return
+	}
+
+	inj := &injector{display: disp.ID}
+	defer inj.releaseAll()
+	var events atomic.Int64
+	go func() {
+		defer cancel()
+		for {
+			line, err := rd.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var e event
+			if json.Unmarshal(line, &e) != nil {
+				continue
+			}
+			events.Add(1)
+			switch e.T {
+			case "m":
+				inj.move(e.X, e.Y)
+			case "b":
+				inj.button(e.B, e.D, e.X, e.Y)
+			case "s":
+				inj.scroll(e.DX, e.DY)
+			case "k":
+				inj.key(e.C, e.D, e.M)
+			case "u":
+				inj.text(e.S)
+			}
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		conn.Close()
+	}()
+	n, _ := io.Copy(conn, video)
+	log.Printf("session end: %s, %.1f MB sent, %d input events received", who, float64(n)/1e6, events.Load())
+}
+
+// serveCommand answers a display request and closes. Every answer is the
+// current display list, so the viewer always redraws from the real state.
+func serveCommand(conn net.Conn, who string, h hello) {
+	switch h.Cmd {
+	case "add":
+		w, ht := min(max(h.W, 640), 3840), min(max(h.H, 480), 2160)
+		id := addVirtualDisplay(w, ht)
+		log.Printf("%s added a %dx%d virtual screen: display %d", who, w, ht, id)
+		time.Sleep(time.Second) // macOS takes a moment to bring a new display up
+	case "remove":
+		log.Printf("%s removed virtual display %d: %v", who, h.ID, removeVirtualDisplay(h.ID))
+		time.Sleep(time.Second)
+	case "main":
+		log.Printf("%s made display %d the main one: %v", who, h.ID, setMainDisplay(h.ID))
+		time.Sleep(time.Second)
+	}
+	out, _ := json.Marshal(struct {
+		Displays []display `json:"displays"`
+	}{displays()})
+	conn.Write(append(out, '\n'))
+}
+
+// appPath is where scripts/publish-app.sh puts the headset app so that
+// headsets can update themselves from this host instead of over a USB cable.
+func appPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Library", "Application Support", "QuestRemoteHost", "quest-remote.apk")
+}
+
+// serveApp answers {"cmd":"app"} with the published app's size and SHA-256
+// (zero size if none is published), and {"cmd":"apk"} with the same line
+// followed by the file itself. Android only installs it over the running app
+// if it is signed with the same key, so this cannot be used to swap in
+// something else.
+func serveApp(conn net.Conn, who string, withFile bool) {
+	var info struct {
+		Size   int64  `json:"size"`
+		SHA256 string `json:"sha256"`
+	}
+	data, err := os.ReadFile(appPath())
+	if err == nil {
+		info.Size = int64(len(data))
+		info.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	line, _ := json.Marshal(info)
+	if _, err := conn.Write(append(line, '\n')); err != nil || !withFile || info.Size == 0 {
+		return
+	}
+	n, _ := conn.Write(data)
+	log.Printf("%s downloaded the app update: %d of %d bytes", who, n, info.Size)
+}
+
+// serveAudio streams what this Mac is playing: 48 kHz stereo 16-bit PCM, no
+// framing. It runs beside the video session and ends when the viewer closes
+// the connection.
+func serveAudio(conn net.Conn, who string) {
+	exe, err := os.Executable()
+	if err != nil || !canSeeScreen() {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(exe), "qr-capture"), "audio")
+	cmd.Stderr = log.Writer()
+	out, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return
+	}
+	defer cmd.Wait()
+	go func() { // the viewer sends nothing; a read error means it left
+		io.Copy(io.Discard, conn)
+		cancel()
+	}()
+	n, _ := io.Copy(conn, out)
+	log.Printf("audio end: %s, %.1f MB sent", who, float64(n)/1e6)
+}
+
+func listen(addr string, ownerID int64) {
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			log.Printf("listen %s: %v (retrying)", addr, err)
+			time.Sleep(10 * time.Second)
+			continue
+		}
+		log.Printf("listening on %s", addr)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				log.Printf("accept %s: %v", addr, err)
+				ln.Close()
+				break
+			}
+			go func() {
+				who, ok := allowed(conn.RemoteAddr(), ownerID)
+				if !ok {
+					log.Printf("refused %s (%s): not one of this user's tailnet devices", conn.RemoteAddr(), who)
+					conn.Close()
+					return
+				}
+				serve(conn, who)
+			}()
+		}
+	}
+}
+
+func main() {
+	if home, err := os.UserHomeDir(); err == nil {
+		if f, err := os.OpenFile(filepath.Join(home, "Library", "Logs", "QuestRemoteHost.log"),
+			os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			log.SetOutput(io.MultiWriter(os.Stderr, f))
+		}
+	}
+	log.Printf("quest-remote-host starting (screen=%v control=%v)", canSeeScreen(), canControl())
+	if !canSeeScreen() || !canControl() {
+		// Makes macOS show its permission prompts and list this app in
+		// System Settings → Privacy & Security.
+		askForPermissions()
+	}
+
+	// Keep the display awake for as long as the host runs. A sleeping display
+	// captures as black, and once it sleeps macOS locks the screen, which
+	// would leave a remote viewer looking at the login window.
+	exec.Command("/usr/bin/caffeinate", "-d", "-i", "-w", fmt.Sprint(os.Getpid())).Start()
+
+	var (
+		ip      string
+		ownerID int64
+		err     error
+	)
+	for {
+		if ip, ownerID, err = self(); err == nil {
+			break
+		}
+		log.Printf("waiting for tailscale: %v", err)
+		time.Sleep(10 * time.Second)
+	}
+	go listen(fmt.Sprintf("127.0.0.1:%d", port), ownerID)
+	listen(net.JoinHostPort(ip, fmt.Sprint(port)), ownerID)
+}

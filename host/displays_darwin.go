@@ -1,0 +1,65 @@
+package main
+
+/*
+#cgo CFLAGS: -fobjc-arc
+#cgo LDFLAGS: -framework Foundation -framework CoreGraphics
+#include "displays_darwin.h"
+*/
+import "C"
+
+import "fmt"
+
+// display is one screen of this Mac, real or virtual.
+type display struct {
+	ID      uint32 `json:"id"`
+	Name    string `json:"name"`
+	W       int    `json:"w"` // pixels
+	H       int    `json:"h"`
+	Main    bool   `json:"main"`
+	Virtual bool   `json:"virtual"`
+	// Position and size in the points macOS uses for mouse coordinates.
+	x, y, pw, ph float64
+}
+
+func displays() []display {
+	var raw [32]C.QRDisplay
+	n := int(C.qrListDisplays(&raw[0], 32))
+	out := make([]display, 0, n)
+	real, virt := 0, 0
+	for _, r := range raw[:n] {
+		d := display{
+			ID: uint32(r.id), W: int(r.pw), H: int(r.ph), Main: r.main != 0, Virtual: r.virt != 0,
+			x: float64(r.x), y: float64(r.y), pw: float64(r.w), ph: float64(r.h),
+		}
+		if d.Virtual {
+			virt++
+			d.Name = fmt.Sprintf("Virtual screen %d", virt)
+		} else {
+			real++
+			d.Name = fmt.Sprintf("Display %d", real)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// findDisplay returns the display with the given id, or the main display when
+// id is 0 or no longer exists.
+func findDisplay(id uint32) (display, bool) {
+	all := displays()
+	for _, d := range all {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	for _, d := range all {
+		if d.Main {
+			return d, id == 0
+		}
+	}
+	return display{}, false
+}
+
+func addVirtualDisplay(w, h int) uint32   { return uint32(C.qrAddVirtual(C.int(w), C.int(h))) }
+func removeVirtualDisplay(id uint32) bool { return C.qrRemoveVirtual(C.uint32_t(id)) != 0 }
+func setMainDisplay(id uint32) bool       { return C.qrSetMain(C.uint32_t(id)) != 0 }
