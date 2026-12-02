@@ -7,7 +7,7 @@ app, and the host program they connect to. Working proof of concept.
 
 | Path | What it is |
 | --- | --- |
-| `host/` | The program on the computer being controlled. macOS only. Go, with Objective-C for displays, input and the interface (`ui_darwin.m`: menu bar icon and panel, setup window, session frame). `state.go` holds who is connected and the settings. |
+| `host/` | The program on the computer being controlled. Go. On macOS with Objective-C for displays, input and the interface (`ui_darwin.m`: menu bar icon and panel, setup window, session frame). On Linux with Hyprland: `*_linux.go`, no interface. `platform_*.go` hold the paths, capture commands and keep-awake that differ. `state.go` holds who is connected and the settings. |
 | `host/capture/` | `unafk-capture`, the helper the host starts per session: ScreenCaptureKit capture, VideoToolbox H.264, system audio. |
 | `app/` | The headset app (Meta Quest). Kotlin. 2D windows (`StreamActivity`) and an immersive workspace on Meta Spatial SDK (`WorkspaceActivity`). |
 | `android/` | The phone app. Kotlin, plain Android views. For a phone with a monitor, keyboard and mouse attached. |
@@ -29,6 +29,7 @@ scripts/publish-app.sh                       # offers both APKs through the host
 - Published APKs live in `~/Library/Application Support/unafk/` (`unafk-quest.apk`, `unafk-android.apk`). Each app's **Update app** button fetches from any reachable host.
 - A library module cannot embed a local AAR: `:shared` uses `compileOnly` for `tsbridge.aar`, each app uses `implementation`.
 - Bump `versionCode`/`versionName` in the app's `build.gradle.kts` with each build that goes to a device; the version is shown on the device list.
+- Linux host: `scripts/install-host-linux.sh` builds `~/.local/bin/unafk-host` and runs it as the systemd user service `unafk-host` (logs: `journalctl --user -u unafk-host`). It needs `gpu-screen-recorder` (video; KMS, so physical monitors only), `wf-recorder` (virtual screens, optional), `parec` (sound), `wtype` (text) and write access to `/dev/uinput`. Published APKs go in `~/.local/share/unafk/`, settings in `~/.config/unafk/host.json`.
 - There are no automated tests. App logs: `adb logcat -s unafk`.
 
 ## Host protocol (TCP 47800, tailnet only)
@@ -46,6 +47,8 @@ The first JSON line of a connection decides what it is.
 Older hosts ignore fields they do not know. Clients must check what came back (`nopointer`, the echoed `app`, whether `add` produced a new screen) and fall back.
 
 ## Things that are easy to get wrong
+
+- Linux display ids are Hyprland monitor ids plus one, since 0 means the main display. Hyprland has no primary display: "main" is the output at 0,0 unless a viewer picked another. Hyprland 0.55+ is configured in Lua and only takes `hl.dsp.…` dispatchers; `dispatch()` in `displays_linux.go` detects which form works. `hl.dsp.dpms({})` toggles (turns screens off): always pass `action = "on"`.
 
 - The host's bundle id (`dev.questremote.host`) and signing identity keep their old names: the Mac's Screen Recording and Accessibility approvals are tied to them.
 - The host runs AppKit on the main thread (`runUI`); the server runs in goroutines. The interface polls `goState` once a second and never holds Go state.

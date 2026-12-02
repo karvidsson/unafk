@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -56,13 +55,7 @@ var (
 	pausedUntil time.Time
 	tsIP        string
 	tsUp        bool
-	awake       *exec.Cmd
 )
-
-func settingsPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "unafk", "host.json")
-}
 
 func loadSettings() {
 	data, err := os.ReadFile(settingsPath())
@@ -203,26 +196,6 @@ func soundOn() bool {
 	stMu.Lock()
 	defer stMu.Unlock()
 	return cfg.Sound
-}
-
-// keepAwake holds the display awake for as long as the host runs, or lets it
-// sleep again. A sleeping display captures as black, and once it sleeps macOS
-// locks the screen, which would leave a remote viewer at the login window.
-func keepAwake(on bool) {
-	stMu.Lock()
-	defer stMu.Unlock()
-	if awake != nil {
-		awake.Process.Kill()
-		go awake.Wait()
-		awake = nil
-	}
-	if on {
-		awake = exec.Command("/usr/bin/caffeinate", "-d", "-i", "-w", fmt.Sprint(os.Getpid()))
-		if err := awake.Start(); err != nil {
-			log.Printf("caffeinate: %v", err)
-			awake = nil
-		}
-	}
 }
 
 func hostName() string {

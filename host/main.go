@@ -1,4 +1,6 @@
-// unafk-host shares this Mac's main display with the unafk app.
+// unafk-host shares this computer's displays with the unafk apps. It runs on
+// macOS and on Linux with Hyprland; the *_darwin.go and *_linux.go files hold
+// the parts that differ.
 //
 // It listens only on this machine's Tailscale address (and loopback, for local
 // testing) and accepts a connection only from a device owned by the same
@@ -30,14 +32,6 @@ import (
 )
 
 const port = 47800
-
-var tailscaleCLIs = []string{
-	"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-	"/opt/homebrew/bin/tailscale",
-	"/usr/local/bin/tailscale",
-}
-
-var ffmpegPaths = []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"}
 
 func firstExisting(paths []string) (string, error) {
 	for _, p := range paths {
@@ -265,14 +259,15 @@ func serve(conn net.Conn, who string) {
 	sessCancel[disp.ID] = cancel
 	sessMu.Unlock()
 
-	// The display is kept awake all along (see main); this wakes it if the
-	// user put it to sleep by hand.
-	exec.Command("/usr/bin/caffeinate", "-u", "-t", "2").Start()
+	// The display is kept awake (see keepAwake); this wakes it if the user put
+	// it to sleep by hand.
+	wakeDisplay()
+	defer holdAwake()()
 
-	// The real screen comes from the unafk-capture helper next to this binary
-	// (ScreenCaptureKit + the hardware encoder). Without the Screen Recording
-	// permission, or if the helper fails, send a test pattern instead: the
-	// viewer then shows that the link works and only the permission is missing.
+	// The real screen comes from a capture helper (see videoCommand) that uses
+	// the hardware encoder. Without screen access, or if the helper fails,
+	// send a test pattern instead: the viewer then shows that the link works
+	// and only the screen capture is missing.
 	run := func(bin string, args ...string) (*exec.Cmd, io.ReadCloser, error) {
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Stderr = log.Writer()
@@ -289,15 +284,11 @@ func serve(conn net.Conn, who string) {
 		n0     int
 	)
 	first := make([]byte, 64<<10)
-	cursorArg := "cursor"
-	if h.Cursor != nil && !*h.Cursor {
-		cursorArg = "nocursor"
-	}
-	if exe, err := os.Executable(); err == nil && canSeeScreen() {
-		cmd, video, err = run(filepath.Join(filepath.Dir(exe), "unafk-capture"),
-			fmt.Sprint(outW), fmt.Sprint(outH), fmt.Sprint(h.FPS), fmt.Sprint(h.Kbps), fmt.Sprint(disp.ID), cursorArg)
+	withCursor := h.Cursor == nil || *h.Cursor
+	if bin, args, err := videoCommand(outW, outH, h.FPS, h.Kbps, disp, withCursor); err == nil && canSeeScreen() {
+		cmd, video, err = run(bin, args...)
 		if err != nil {
-			log.Printf("unafk-capture: %v", err)
+			log.Printf("%s: %v", bin, err)
 		} else {
 			got := make(chan int, 1)
 			go func(r io.Reader) {
@@ -309,7 +300,7 @@ func serve(conn net.Conn, who string) {
 			case <-time.After(4 * time.Second):
 			}
 			if screen = n0 > 0; !screen {
-				log.Printf("unafk-capture produced no video; sending the test pattern")
+				log.Printf("%s produced no video; sending the test pattern", filepath.Base(bin))
 				cmd.Process.Kill()
 				cmd.Wait()
 			}
@@ -321,11 +312,11 @@ func serve(conn net.Conn, who string) {
 			log.Printf("ffmpeg: %v", err)
 			return
 		}
-		rate := fmt.Sprintf("%dk", h.Kbps)
-		cmd, video, err = run(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-			"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=%d", outW, outH, h.FPS),
-			"-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", rate, "-bf", "0",
-			"-g", fmt.Sprint(h.FPS*10), "-flush_packets", "1", "-f", "h264", "pipe:1")
+		args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin",
+			"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=%d", outW, outH, h.FPS)},
+			testPatternEncoder(h.Kbps)...)
+		args = append(args, "-bf", "0", "-g", fmt.Sprint(h.FPS*10), "-flush_packets", "1", "-f", "h264", "pipe:1")
+		cmd, video, err = run(ffmpeg, args...)
 		if err != nil {
 			log.Printf("ffmpeg start: %v", err)
 			return
@@ -333,7 +324,7 @@ func serve(conn net.Conn, who string) {
 	}
 	defer cmd.Wait()
 
-	hdr, _ := json.Marshal(header{Display: disp.ID, W: outW, H: outH, FPS: h.FPS, Screen: screen, Control: canControl(), NoPointer: screen && cursorArg == "nocursor"})
+	hdr, _ := json.Marshal(header{Display: disp.ID, W: outW, H: outH, FPS: h.FPS, Screen: screen, Control: canControl(), NoPointer: screen && !withCursor})
 	if _, err := conn.Write(append(hdr, '\n')); err != nil {
 		return
 	}
@@ -389,7 +380,7 @@ func serveCommand(conn net.Conn, who string, h hello) {
 		w, ht := min(max(h.W, 640), 3840), min(max(h.H, 480), 2160)
 		id := addVirtualDisplay(w, ht)
 		log.Printf("%s added a %dx%d virtual screen: display %d", who, w, ht, id)
-		time.Sleep(time.Second) // macOS takes a moment to bring a new display up
+		time.Sleep(time.Second) // the system takes a moment to bring a new display up
 	case "remove":
 		log.Printf("%s removed virtual display %d: %v", who, h.ID, removeVirtualDisplay(h.ID))
 		time.Sleep(time.Second)
@@ -401,13 +392,6 @@ func serveCommand(conn net.Conn, who string, h hello) {
 		Displays []display `json:"displays"`
 	}{displays()})
 	conn.Write(append(out, '\n'))
-}
-
-// appPath is where scripts/publish-app.sh puts the headset app so that
-// headsets can update themselves from this host instead of over a USB cable.
-func appPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "unafk", "unafk-quest.apk")
 }
 
 // serveApp answers {"cmd":"app"} with the published app's size and SHA-256
@@ -442,11 +426,11 @@ func serveApp(conn net.Conn, who string, withFile bool, app string) {
 	log.Printf("%s downloaded the app update: %d of %d bytes", who, n, info.Size)
 }
 
-// serveAudio streams what this Mac is playing: 48 kHz stereo 16-bit PCM, no
+// serveAudio streams what this computer is playing: 48 kHz stereo 16-bit PCM, no
 // framing. It runs beside the video session and ends when the viewer closes
 // the connection.
 func serveAudio(conn net.Conn, who string) {
-	exe, err := os.Executable()
+	bin, args, err := audioCommand()
 	if err != nil || !canSeeScreen() || !soundOn() {
 		return
 	}
@@ -454,7 +438,7 @@ func serveAudio(conn net.Conn, who string) {
 	defer cancel()
 	p, connID := join(who, true, cancel)
 	defer p.part(connID)
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(exe), "unafk-capture"), "audio")
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stderr = log.Writer()
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
@@ -499,12 +483,13 @@ func listen(addr string, ownerID int64) {
 }
 
 func main() {
-	if home, err := os.UserHomeDir(); err == nil {
-		if f, err := os.OpenFile(filepath.Join(home, "Library", "Logs", "unafk-host.log"),
-			os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+	if p := logPath(); p != "" {
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			log.SetOutput(io.MultiWriter(os.Stderr, f))
 		}
 	}
+	setup()
 	loadSettings()
 	log.Printf("unafk-host %s starting (screen=%v control=%v)", version, canSeeScreen(), canControl())
 	stMu.Lock()
@@ -530,7 +515,8 @@ func main() {
 		listen(net.JoinHostPort(ip, fmt.Sprint(port)), ownerID)
 	}()
 
-	// The menu bar icon, its menu, setup and the session sign. AppKit wants
-	// the main thread, so this is where main stays until the user quits.
+	// On macOS: the menu bar icon, its menu, setup and the session sign.
+	// AppKit wants the main thread, so this is where main stays until the user
+	// quits. On Linux it waits to be stopped.
 	runUI()
 }
