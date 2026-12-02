@@ -217,6 +217,16 @@ func serve(conn net.Conn, who string) {
 	conn.SetReadDeadline(time.Time{})
 	h := hello{H: 1080, FPS: 60, Kbps: 15000}
 	json.Unmarshal(line, &h)
+	// A paused host, or one where this device's session was just ended, says so
+	// in one line. Older apps do not know the words and simply try again.
+	if why := refusal(who); why != "" && h.Cmd != "app" && h.Cmd != "apk" {
+		if why == "ended" && h.Cmd == "" && !h.Audio {
+			conn.Write([]byte(`{"ended":true,"error":"ended"}` + "\n"))
+		} else if why == "paused" {
+			conn.Write([]byte(`{"error":"paused"}` + "\n"))
+		}
+		return
+	}
 	if h.Audio {
 		serveAudio(conn, who)
 		return
@@ -246,6 +256,8 @@ func serve(conn net.Conn, who string) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	p, connID := join(who, false, cancel)
+	defer p.part(connID)
 	sessMu.Lock()
 	if old := sessCancel[disp.ID]; old != nil {
 		old()
@@ -346,6 +358,7 @@ func serve(conn net.Conn, who string) {
 				continue
 			}
 			events.Add(1)
+			p.lastInput.Store(time.Now().UnixNano())
 			switch e.T {
 			case "m":
 				inj.move(e.X, e.Y)
@@ -434,11 +447,13 @@ func serveApp(conn net.Conn, who string, withFile bool, app string) {
 // the connection.
 func serveAudio(conn net.Conn, who string) {
 	exe, err := os.Executable()
-	if err != nil || !canSeeScreen() {
+	if err != nil || !canSeeScreen() || !soundOn() {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	p, connID := join(who, true, cancel)
+	defer p.part(connID)
 	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(exe), "unafk-capture"), "audio")
 	cmd.Stderr = log.Writer()
 	out, err := cmd.StdoutPipe()
@@ -490,30 +505,32 @@ func main() {
 			log.SetOutput(io.MultiWriter(os.Stderr, f))
 		}
 	}
-	log.Printf("unafk-host starting (screen=%v control=%v)", canSeeScreen(), canControl())
-	if !canSeeScreen() || !canControl() {
-		// Makes macOS show its permission prompts and list this app in
-		// System Settings → Privacy & Security.
-		askForPermissions()
-	}
+	loadSettings()
+	log.Printf("unafk-host %s starting (screen=%v control=%v)", version, canSeeScreen(), canControl())
+	stMu.Lock()
+	on := cfg.Awake
+	stMu.Unlock()
+	keepAwake(on)
 
-	// Keep the display awake for as long as the host runs. A sleeping display
-	// captures as black, and once it sleeps macOS locks the screen, which
-	// would leave a remote viewer looking at the login window.
-	exec.Command("/usr/bin/caffeinate", "-d", "-i", "-w", fmt.Sprint(os.Getpid())).Start()
-
-	var (
-		ip      string
-		ownerID int64
-		err     error
-	)
-	for {
-		if ip, ownerID, err = self(); err == nil {
-			break
+	go watchTailscale()
+	go func() {
+		var (
+			ip      string
+			ownerID int64
+			err     error
+		)
+		for {
+			if ip, ownerID, err = self(); err == nil {
+				break
+			}
+			log.Printf("waiting for tailscale: %v", err)
+			time.Sleep(10 * time.Second)
 		}
-		log.Printf("waiting for tailscale: %v", err)
-		time.Sleep(10 * time.Second)
-	}
-	go listen(fmt.Sprintf("127.0.0.1:%d", port), ownerID)
-	listen(net.JoinHostPort(ip, fmt.Sprint(port)), ownerID)
+		go listen(fmt.Sprintf("127.0.0.1:%d", port), ownerID)
+		listen(net.JoinHostPort(ip, fmt.Sprint(port)), ownerID)
+	}()
+
+	// The menu bar icon, its menu, setup and the session sign. AppKit wants
+	// the main thread, so this is where main stays until the user quits.
+	runUI()
 }

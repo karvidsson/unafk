@@ -39,6 +39,16 @@ class ScreenStream(
     /** Whether the host's pointer is in the picture; true for a host too old to leave it out. */
     @Volatile var pointerInPicture = true
         private set
+    /** False while the host cannot record its screen and sends a test pattern instead. */
+    @Volatile var screenOk = true
+        private set
+    /** False while the host may not control its computer: the picture works, mouse and keyboard do nothing. */
+    @Volatile var controlOk = true
+        private set
+    /** Called each time the connection is lost and is about to be tried again. Any thread. */
+    var onDropped: () -> Unit = {}
+    /** Called when someone at the computer ended the session there. The stream does not reconnect. Any thread. */
+    var onEnded: () -> Unit = {}
     /** Called after every 150th frame shown; a hook for debug snapshots. */
     var onFrames: (shown: Long) -> Unit = {}
 
@@ -72,11 +82,16 @@ class ScreenStream(
                 val gone = session(p, surface, quiet = attempt > 0)
                 connected = false
                 if (generation != mine) break
+                if (ended) {
+                    onEnded()
+                    break
+                }
                 if (gone) {
                     onGone()
                     break
                 }
                 attempt++
+                onDropped()
                 say("Reconnecting…")
                 Thread.sleep(2000)
             }
@@ -91,6 +106,8 @@ class ScreenStream(
 
     private fun say(text: String?) = onStatus(text)
 
+    @Volatile private var ended = false
+
     /** Runs one connection until it ends. Returns true if the host says this screen is gone. */
     private fun session(port: Int, surface: Surface, quiet: Boolean): Boolean {
         var codec: MediaCodec? = null
@@ -102,10 +119,14 @@ class ScreenStream(
             sock.getOutputStream().write((hello + "\n").toByteArray())
             val input = sock.getInputStream()
             val header = JSONObject(readLine(input))
+            // An older app treats this like a screen that is gone and connects again.
+            if (header.optBoolean("ended")) { ended = true; return false }
             if (header.has("error")) return true
             videoW = header.getInt("w")
             videoH = header.getInt("h")
             pointerInPicture = !header.optBoolean("nopointer")
+            screenOk = header.optBoolean("screen")
+            controlOk = header.optBoolean("control")
             Log.i(TAG, "stream header: $header")
             onSize(videoW, videoH)
             say(

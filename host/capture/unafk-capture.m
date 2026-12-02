@@ -237,7 +237,10 @@ int main(int argc, char **argv) {
 
 		Capturer *cap = [Capturer new];
 		__block SCStream *stream;
-		[SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *err) {
+		// Windows that are not on screen are listed too: the host keeps its session
+		// sign (the frame and tag shown at the Mac while someone is connected) as
+		// invisible windows, and they must stay out of the picture once they appear.
+		[SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *content, NSError *err) {
 			if (err || content.displays.count == 0) {
 				fprintf(stderr, "unafk-capture: no screen access: %s\n", err.localizedDescription.UTF8String ?: "no displays");
 				exit(3);
@@ -245,7 +248,10 @@ int main(int argc, char **argv) {
 			SCDisplay *display = content.displays.firstObject;
 			for (SCDisplay *d in content.displays)
 				if (d.displayID == want) display = d;
-			SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
+			NSMutableArray<SCWindow *> *sign = [NSMutableArray new];
+			for (SCWindow *win in content.windows)
+				if ([win.title isEqualToString:@"unafk session sign"]) [sign addObject:win];
+			SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:sign];
 			SCStreamConfiguration *cfg = [SCStreamConfiguration new];
 			cfg.width = (size_t)w;
 			cfg.height = (size_t)h;

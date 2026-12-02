@@ -21,7 +21,10 @@ type display struct {
 	// viewer uses them to show screens in the same order.
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
-	// Position and size in the points macOS uses for mouse coordinates.
+	// PW and PH are the size in the same points, so that a viewer can draw
+	// the arrangement. Mouse coordinates use points too.
+	PW float64 `json:"pw"`
+	PH float64 `json:"ph"`
 	x, y, pw, ph float64
 }
 
@@ -33,15 +36,18 @@ func displays() []display {
 	for _, r := range raw[:n] {
 		d := display{
 			ID: uint32(r.id), W: int(r.pw), H: int(r.ph), Main: r.main != 0, Virtual: r.virt != 0,
-			X: float64(r.x), Y: float64(r.y),
+			X: float64(r.x), Y: float64(r.y), PW: float64(r.w), PH: float64(r.h),
 			x: float64(r.x), y: float64(r.y), pw: float64(r.w), ph: float64(r.h),
 		}
 		if d.Virtual {
 			virt++
-			d.Name = fmt.Sprintf("Virtual screen %d", virt)
+			d.Name = fmt.Sprintf("Remote %d", virt)
 		} else {
 			real++
-			d.Name = fmt.Sprintf("Display %d", real)
+			// The name System Settings uses, when the menu bar side knows it.
+			if d.Name = screenName(d.ID); d.Name == "" {
+				d.Name = fmt.Sprintf("Display %d", real)
+			}
 		}
 		out = append(out, d)
 	}

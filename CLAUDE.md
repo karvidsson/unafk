@@ -7,7 +7,7 @@ app, and the host program they connect to. Working proof of concept.
 
 | Path | What it is |
 | --- | --- |
-| `host/` | The program on the computer being controlled. macOS only. Go, with Objective-C for displays and input. |
+| `host/` | The program on the computer being controlled. macOS only. Go, with Objective-C for displays, input and the interface (`ui_darwin.m`: menu bar icon and panel, setup window, session frame). `state.go` holds who is connected and the settings. |
 | `host/capture/` | `unafk-capture`, the helper the host starts per session: ScreenCaptureKit capture, VideoToolbox H.264, system audio. |
 | `app/` | The headset app (Meta Quest). Kotlin. 2D windows (`StreamActivity`) and an immersive workspace on Meta Spatial SDK (`WorkspaceActivity`). |
 | `android/` | The phone app. Kotlin, plain Android views. For a phone with a monitor, keyboard and mouse attached. |
@@ -38,13 +38,18 @@ The first JSON line of a connection decides what it is.
 - **Video:** `{"h","fps","kbps","display","cursor"}` → one header line `{"w","h","fps","display","screen","control","nopointer"}`, then H.264 Annex B. `cursor:false` leaves the pointer out of the picture; the header says `nopointer:true` when it did.
 - **Input**, as lines on the same connection: `{"t":"m","x","y"}` move, `b` button, `s` scroll, `k` key, `u` text. `x`,`y` are 0–1 across the streamed display; outside that range is allowed during a drag.
 - **Sound:** `{"audio":true}` → 48 kHz stereo 16-bit PCM.
-- **Screens:** `{"cmd":"displays"|"add"|"remove"|"main", ...}` → `{"displays":[{id,name,w,h,main,virtual,x,y}]}`. `add` creates a virtual screen of `w`×`h`.
+- **Screens:** `{"cmd":"displays"|"add"|"remove"|"main", ...}` → `{"displays":[{id,name,w,h,main,virtual,x,y,pw,ph}]}`. `add` creates a virtual screen of `w`×`h`. `x,y,pw,ph` are the arrangement in points.
 - **Updates:** `{"cmd":"app"|"apk","app":""|"android"}` → `{size,sha256,app}` and, for `apk`, the file. The echoed `app` tells a new host from an old one that only knows the headset app.
+
+- **Refusals:** a paused host answers any first line except an update with `{"error":"paused"}` and closes. A device whose session was ended at the Mac gets `{"ended":true,"error":"ended"}` on its next video connection for a few seconds, and must not reconnect by itself.
 
 Older hosts ignore fields they do not know. Clients must check what came back (`nopointer`, the echoed `app`, whether `add` produced a new screen) and fall back.
 
 ## Things that are easy to get wrong
 
+- The host's bundle id (`dev.questremote.host`) and signing identity keep their old names: the Mac's Screen Recording and Accessibility approvals are tied to them.
+- The host runs AppKit on the main thread (`runUI`); the server runs in goroutines. The interface polls `goState` once a second and never holds Go state.
+- The session frame and tag are windows titled `unafk session sign`; `unafk-capture` leaves windows with that title out of the picture. Rename one and the other must follow.
 - Virtual screens are removed 45 s after the last viewer leaves (`viewerLeft` in `host/main.go`). Clients that want one ask again on connect. Leaving them behind strands the Mac's menu bar and windows on a screen nobody can see.
 - A virtual screen's identity includes its size, because macOS remembers settings per monitor identity.
 - Android reserves ⌘ shortcuts, so the phone app swaps Ctrl and ⌘ by default. Keyboards disagree about which key is Alt, so app shortcuts accept Ctrl with Alt or with Meta. A shortcut that is not recognised goes through to the computer, where Ctrl+⌘+Q locks a Mac.
@@ -54,7 +59,7 @@ Older hosts ignore fields they do not know. Clients must check what came back (`
 
 ## Working here
 
-- Commit and push only when asked. The repository is private.
+- Commit and push only when asked. The repository is public: keep keys, addresses and device serials out of it.
 - Ask before installing on, or driving, a device or another computer. Never drive the headset's interface while it may be worn.
 - Report what was actually tested and on which device. Much of this code has only ever been compiled.
 - User-facing text is plain and short: say what a thing does, in the user's words.
