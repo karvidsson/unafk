@@ -16,6 +16,11 @@
 </p>
 
 <p align="center">
+  <a href="https://contrib.run/drive/karvidsson/unafk"><img src="https://contrib.run/shield/karvidsson/unafk/race.svg" alt="contrib.run: race this repo"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-FF5C1A" alt="Licence: MIT"></a>
+</p>
+
+<p align="center">
   <img src="docs/phone.png" alt="The phone app connected to a computer: its screens, the other computers, and sound, shortcuts and disconnect" height="520">
   &nbsp;&nbsp;
   <img src="docs/host-menu.png" alt="The host's menu on the Mac: who is connected, the displays, and what needs attention" height="520">
