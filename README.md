@@ -1,7 +1,7 @@
 <h1 align="center">unafk</h1>
 
 <p align="center">
-  <b>Your own computers, from your phone or headset.</b><br>
+  <b>Your own computers, from your phone or Meta Quest headset.</b><br>
   Remote desktop over your own Tailscale network. No accounts, no relay service, no open ports.
 </p>
 
@@ -42,8 +42,8 @@ Three programs that find each other on your tailnet:
 - **The phone app** turns an Android phone with a monitor, keyboard and mouse
   attached into a desk for your other computers. It also works on the phone's
   own screen.
-- **The headset app** puts the computer's screens in front of you on a Meta
-  Quest, as windows or in an immersive workspace.
+- **The Meta Quest headset app** puts the computer's screens in front of you,
+  as windows or in an immersive workspace.
 
 Tailscale is built into both apps. Signing in to your tailnet is the only
 setup, and it is also the whole access model: the host answers only devices
@@ -64,7 +64,7 @@ Not affiliated with Meta or Tailscale.
 - Streams the screen as hardware-encoded H.264, up to 1440p at 60 frames per
   second on a direct connection.
 - Sends mouse, scroll and keyboard. On the phone: an attached keyboard and
-  mouse, or fingers. In the headset: controllers, hands, the on-screen
+  mouse, or fingers. In the Meta Quest headset: controllers, hands, the on-screen
   keyboard, or a Bluetooth keyboard and mouse.
 - Plays the computer's sound.
 - Adds screens to the Mac that exist only for the viewer, sized to fit the
@@ -81,7 +81,7 @@ Not affiliated with Meta or Tailscale.
 | `host/` | The program on the computer being controlled (macOS). Go, with Objective-C for displays, input and the menu bar interface. |
 | `host/capture/` | `unafk-capture`, the helper the host starts per session: ScreenCaptureKit capture, VideoToolbox encoding, system audio. |
 | `android/` | The phone app. Kotlin, plain Android views. |
-| `app/` | The headset app. Kotlin: 2D windows that Horizon OS places, and an immersive workspace built on Meta Spatial SDK. |
+| `app/` | The Meta Quest headset app. Kotlin: 2D windows that Horizon OS places, and an immersive workspace built on Meta Spatial SDK. |
 | `shared/` | Code both apps use: Tailscale sign-in, the device list, the stream, sound and self-update. |
 | `tsbridge/` | Go library that runs a Tailscale node inside the apps (`tsnet`). Built into `app/libs/tsbridge.aar` with gomobile. |
 | `scripts/` | Build scripts. |
@@ -91,7 +91,7 @@ Not affiliated with Meta or Tailscale.
 - A Mac on macOS 13 or later to be controlled, with the Tailscale app signed
   in. `ffmpeg` from Homebrew is used only for the test pattern shown when
   Screen Recording is not allowed.
-- An Android phone, or a Quest headset in developer mode.
+- An Android phone, or a Meta Quest headset in developer mode.
 - To build: Go, `gomobile` and `gobind`, JDK 21, the Android SDK with an NDK,
   and the Xcode command line tools.
 
@@ -104,7 +104,7 @@ Not affiliated with Meta or Tailscale.
 ./scripts/build-bridge.sh           # needed once, and after changing tsbridge/
 ./gradlew :android:assembleDebug :app:assembleDebug
 adb install -r android/build/outputs/apk/debug/android-debug.apk   # phone
-adb install -r app/build/outputs/apk/debug/app-debug.apk           # headset
+adb install -r app/build/outputs/apk/debug/app-debug.apk           # Meta Quest headset
 
 # Mac host
 ./scripts/make-signing-identity.sh  # once per machine, see below
@@ -131,7 +131,7 @@ is ad-hoc signed instead.
 
 ## Using it
 
-1. Open **unafk** on the phone or in the headset (under Unknown Sources).
+1. Open **unafk** on the phone or in the Meta Quest headset (under Unknown Sources).
 2. The first time, sign in to Tailscale: scan the QR code or open the link in
    a browser, and approve the device.
 3. Pick a computer from the list.
