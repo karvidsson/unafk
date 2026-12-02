@@ -17,7 +17,12 @@
 
 <p align="center">
   <a href="https://contrib.run/drive/karvidsson/unafk"><img src="https://contrib.run/shield/karvidsson/unafk/race.svg" alt="contrib.run: race this repo"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-FF5C1A" alt="Licence: MIT"></a>
+  <a href="https://unafk.app"><img src="https://img.shields.io/badge/site-unafk.app-FF5C1A" alt="Site: unafk.app"></a>
+  <img src="https://img.shields.io/badge/host-macOS%2013%2B-2F2F2F?logo=apple&logoColor=white" alt="Host: macOS 13 or later">
+  <img src="https://img.shields.io/badge/apps-Android%20%C2%B7%20Meta%20Quest-2F2F2F?logo=android&logoColor=white" alt="Apps: Android and Meta Quest">
+  <a href="https://tailscale.com"><img src="https://img.shields.io/badge/network-Tailscale-2F2F2F?logo=tailscale&logoColor=white" alt="Network: Tailscale"></a>
+  <a href="https://github.com/karvidsson/unafk/commits/main"><img src="https://img.shields.io/github/last-commit/karvidsson/unafk?color=2F2F2F" alt="Last commit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-2F2F2F" alt="Licence: MIT"></a>
 </p>
 
 <p align="center">
