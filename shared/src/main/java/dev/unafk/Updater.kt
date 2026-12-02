@@ -1,4 +1,4 @@
-package dev.questremote
+package dev.unafk
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -22,27 +22,29 @@ import java.security.MessageDigest
  * Android accepts the update only if it is signed with the same key.
  */
 object Updater {
-    private const val TAG = "QuestRemote"
+    private const val TAG = "unafk"
 
-    /** True if the host at [port] offers a build different from the installed one. */
-    fun available(context: Context, port: Int): Boolean = runCatching {
+    /** [app] names which app is meant: "" the headset app, "android" the phone app. True if the host at [port] offers a build different from the installed one. */
+    fun available(context: Context, port: Int, app: String = ""): Boolean = runCatching {
         Socket("127.0.0.1", port).use { s ->
             s.soTimeout = 8000
-            s.getOutputStream().write("{\"cmd\":\"app\"}\n".toByteArray())
+            s.getOutputStream().write("{\"cmd\":\"app\",\"app\":\"$app\"}\n".toByteArray())
             val info = JSONObject(readLine(s.getInputStream()))
-            info.optLong("size") > 0 && info.optString("sha256") != installedSha(context)
+            // An older host ignores [app] and offers the headset app to everyone; it does not echo the name.
+            info.optLong("size") > 0 && info.optString("app") == app && info.optString("sha256") != installedSha(context)
         }
     }.getOrDefault(false)
 
     /** Downloads the host's build and hands it to the system installer. Blocks; call off the main thread. */
-    fun install(context: Context, port: Int, progress: (String) -> Unit) {
+    fun install(context: Context, port: Int, app: String = "", progress: (String) -> Unit) {
         Socket("127.0.0.1", port).use { s ->
             s.soTimeout = 20000
-            s.getOutputStream().write("{\"cmd\":\"apk\"}\n".toByteArray())
+            s.getOutputStream().write("{\"cmd\":\"apk\",\"app\":\"$app\"}\n".toByteArray())
             val input = s.getInputStream()
             val info = JSONObject(readLine(input))
             val size = info.getLong("size")
             if (size <= 0) error("the host has no app to offer")
+            if (info.optString("app") != app) error("the host offers a different app")
 
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {

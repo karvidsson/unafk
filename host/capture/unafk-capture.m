@@ -1,8 +1,8 @@
-// qr-capture captures the main display with ScreenCaptureKit, encodes it with
+// unafk-capture captures the main display with ScreenCaptureKit, encodes it with
 // the hardware H.264 encoder and writes Annex B to stdout. The host starts it
-// once per session:  qr-capture <width> <height> <fps> <kbps> [display id]
+// once per session:  unafk-capture <width> <height> <fps> <kbps> [display id]
 //
-// qr-capture audio  writes what the Mac is playing instead: 48 kHz stereo,
+// unafk-capture audio  writes what the Mac is playing instead: 48 kHz stereo,
 // signed 16-bit little-endian PCM.
 //
 // ScreenCaptureKit only delivers a frame when the screen changes. The viewer
@@ -110,7 +110,7 @@ static void encodeFrame(CVPixelBufferRef pb) {
 	encodeFrame(pb);
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-	fprintf(stderr, "qr-capture: stream stopped: %s\n", error.localizedDescription.UTF8String);
+	fprintf(stderr, "unafk-capture: stream stopped: %s\n", error.localizedDescription.UTF8String);
 	exit(1);
 }
 @end
@@ -154,7 +154,7 @@ static void encodeFrame(CVPixelBufferRef pb) {
 	if (block) CFRelease(block);
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-	fprintf(stderr, "qr-capture: audio stopped: %s\n", error.localizedDescription.UTF8String);
+	fprintf(stderr, "unafk-capture: audio stopped: %s\n", error.localizedDescription.UTF8String);
 	exit(1);
 }
 @end
@@ -166,7 +166,7 @@ static int audioMain(void) {
 	__block SCStream *stream;
 	[SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *err) {
 		if (err || content.displays.count == 0) {
-			fprintf(stderr, "qr-capture: no screen access: %s\n", err.localizedDescription.UTF8String ?: "no displays");
+			fprintf(stderr, "unafk-capture: no screen access: %s\n", err.localizedDescription.UTF8String ?: "no displays");
 			exit(3);
 		}
 		SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:content.displays.firstObject excludingWindows:@[]];
@@ -181,12 +181,12 @@ static int audioMain(void) {
 		stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:tap];
 		NSError *addErr;
 		if (![stream addStreamOutput:tap type:SCStreamOutputTypeAudio sampleHandlerQueue:q error:&addErr]) {
-			fprintf(stderr, "qr-capture: %s\n", addErr.localizedDescription.UTF8String);
+			fprintf(stderr, "unafk-capture: %s\n", addErr.localizedDescription.UTF8String);
 			exit(1);
 		}
 		[stream startCaptureWithCompletionHandler:^(NSError *startErr) {
 			if (startErr) {
-				fprintf(stderr, "qr-capture: cannot start audio: %s\n", startErr.localizedDescription.UTF8String);
+				fprintf(stderr, "unafk-capture: cannot start audio: %s\n", startErr.localizedDescription.UTF8String);
 				exit(3);
 			}
 		}];
@@ -197,19 +197,20 @@ static int audioMain(void) {
 
 static void setProp(CFStringRef key, CFTypeRef value) {
 	OSStatus st = VTSessionSetProperty(enc, key, value);
-	if (st != noErr) fprintf(stderr, "qr-capture: encoder property %s: %d\n",
+	if (st != noErr) fprintf(stderr, "unafk-capture: encoder property %s: %d\n",
 		CFStringGetCStringPtr(key, kCFStringEncodingUTF8) ?: "?", (int)st);
 }
 
 int main(int argc, char **argv) {
 	@autoreleasepool {
 		if (argc == 2 && strcmp(argv[1], "audio") == 0) return audioMain();
-		if (argc != 5 && argc != 6) {
-			fprintf(stderr, "usage: qr-capture <width> <height> <fps> <kbps> [display id]\n");
+		if (argc < 5 || argc > 7) {
+			fprintf(stderr, "usage: unafk-capture <width> <height> <fps> <kbps> [display id [cursor|nocursor]]\n");
 			return 2;
 		}
 		int w = atoi(argv[1]), h = atoi(argv[2]), kbps = atoi(argv[4]);
-		CGDirectDisplayID want = argc == 6 ? (CGDirectDisplayID)strtoul(argv[5], NULL, 10) : 0;
+		CGDirectDisplayID want = argc >= 6 ? (CGDirectDisplayID)strtoul(argv[5], NULL, 10) : 0;
+		BOOL showCursor = !(argc == 7 && strcmp(argv[6], "nocursor") == 0);
 		if (want == 0) want = CGMainDisplayID();
 		gFps = atoi(argv[3]);
 		signal(SIGPIPE, SIG_IGN);
@@ -220,7 +221,7 @@ int main(int argc, char **argv) {
 		OSStatus st = VTCompressionSessionCreate(NULL, w, h, kCMVideoCodecType_H264,
 			(__bridge CFDictionaryRef)spec, NULL, NULL, encoded, NULL, &enc);
 		if (st != noErr) {
-			fprintf(stderr, "qr-capture: cannot create encoder: %d\n", (int)st);
+			fprintf(stderr, "unafk-capture: cannot create encoder: %d\n", (int)st);
 			return 1;
 		}
 		setProp(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
@@ -238,7 +239,7 @@ int main(int argc, char **argv) {
 		__block SCStream *stream;
 		[SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *err) {
 			if (err || content.displays.count == 0) {
-				fprintf(stderr, "qr-capture: no screen access: %s\n", err.localizedDescription.UTF8String ?: "no displays");
+				fprintf(stderr, "unafk-capture: no screen access: %s\n", err.localizedDescription.UTF8String ?: "no displays");
 				exit(3);
 			}
 			SCDisplay *display = content.displays.firstObject;
@@ -251,17 +252,17 @@ int main(int argc, char **argv) {
 			cfg.minimumFrameInterval = CMTimeMake(1, gFps);
 			cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
 			cfg.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
-			cfg.showsCursor = YES;
+			cfg.showsCursor = showCursor;
 			cfg.queueDepth = 5;
 			stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:cap];
 			NSError *addErr;
 			if (![stream addStreamOutput:cap type:SCStreamOutputTypeScreen sampleHandlerQueue:capQ error:&addErr]) {
-				fprintf(stderr, "qr-capture: %s\n", addErr.localizedDescription.UTF8String);
+				fprintf(stderr, "unafk-capture: %s\n", addErr.localizedDescription.UTF8String);
 				exit(1);
 			}
 			[stream startCaptureWithCompletionHandler:^(NSError *startErr) {
 				if (startErr) {
-					fprintf(stderr, "qr-capture: cannot start capture: %s\n", startErr.localizedDescription.UTF8String);
+					fprintf(stderr, "unafk-capture: cannot start capture: %s\n", startErr.localizedDescription.UTF8String);
 					exit(3);
 				}
 			}];

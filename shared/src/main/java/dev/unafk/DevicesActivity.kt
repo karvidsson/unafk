@@ -1,4 +1,4 @@
-package dev.questremote
+package dev.unafk
 
 import android.app.Activity
 import android.content.Intent
@@ -27,11 +27,75 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * Prototype screen: sign this headset in to Tailscale and list the tailnet's
- * devices. Tailscale runs inside the app (see tsbridge/), so no VPN app is
- * needed. Everything is polled from the bridge as one JSON status blob.
+ * The first screen of both apps: sign this device in to Tailscale and list
+ * the tailnet's devices. Tailscale runs inside the app (see tsbridge/), so no
+ * VPN app is needed. Everything is polled from the bridge as one JSON status
+ * blob. Each app says what choosing a device does.
  */
-class MainActivity : Activity() {
+abstract class DevicesActivity : Activity() {
+    /** Used for this device's Tailscale name when the system has none. */
+    protected open val fallbackName: String get() = "headset"
+
+    /** Whether the sign-in page can be opened on this device itself, instead of scanning the code from another. */
+    protected open val canOpenSignIn: Boolean get() = false
+
+    /** Extra buttons shown above the device list once signed in. */
+    protected open fun extraButtons(): List<Button> = emptyList()
+
+    /** Which app the hosts are asked about when updating: "" the headset app, "android" the phone app. */
+    protected open val updateName: String get() = ""
+
+    /** An "Update app" button: asks each reachable computer for a newer build and installs the first one offered. */
+    protected fun updateButton() = Button(this).apply {
+        text = "Update app"
+        setOnClickListener { update(this) }
+    }
+
+    private fun update(button: Button) {
+        button.isEnabled = false
+        fun say(text: String) = runOnUiThread { button.text = text }
+        say("Looking for an update…")
+        thread(name = "update") {
+            var result = "Update app · this is the latest version"
+            try {
+                val devices = onlineDevices
+                if (devices.isEmpty()) result = "Update app · no computer is reachable"
+                // Ask them all at once: a device that is not running the host takes seconds to give up on.
+                val offers = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Long>>())
+                devices.map { (name, ip) ->
+                    thread(name = "update-check-$name") {
+                        var tunnel = 0L
+                        try {
+                            tunnel = Tsbridge.openTunnel(ip, 47800L)
+                            if (Updater.available(applicationContext, tunnel.toInt(), updateName)) { offers.add(name to tunnel); tunnel = 0L }
+                        } catch (e: Exception) {
+                            // not a host
+                        } finally {
+                            if (tunnel != 0L) runCatching { Tsbridge.closeTunnel(tunnel) }
+                        }
+                    }
+                }.forEach { it.join() }
+                val offer = offers.firstOrNull()
+                if (offer != null) {
+                    say("Updating from ${offer.first}…")
+                    result = try {
+                        Updater.install(applicationContext, offer.second.toInt(), updateName) { say(it) }
+                        "Installing… the app will close; open it again afterwards."
+                    } catch (e: Exception) {
+                        Log.w("unafk", "update from ${offer.first} failed", e)
+                        "Update app · failed: ${e.message}"
+                    }
+                }
+                for ((_, tunnel) in offers) runCatching { Tsbridge.closeTunnel(tunnel) }
+            } finally {
+                runOnUiThread { button.text = result; button.isEnabled = true }
+            }
+        }
+    }
+
+    /** The user picked a device. [online] lists every reachable device as name to address. */
+    protected abstract fun openDevice(name: String, ip: String, online: List<Pair<String, String>>)
+
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var running = false
 
@@ -40,8 +104,14 @@ class MainActivity : Activity() {
     private lateinit var qr: ImageView
     private lateinit var list: LinearLayout
     private lateinit var signOut: Button
+    private lateinit var signIn: Button
+    private val extras = mutableListOf<Button>()
     private var shownAuthUrl = ""
     private var shownDevices = ""
+
+    /** Every reachable device as name to address, as of the last look. */
+    @Volatile protected var onlineDevices: List<Pair<String, String>> = emptyList()
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,7 +129,7 @@ class MainActivity : Activity() {
                 ui.post { headline.text = "Could not start Tailscale"; detail.text = e.message }
                 return@thread
             }
-            // Developer shortcut: `am start -n dev.questremote/.MainActivity --es stream <ip>`
+            // Developer shortcut: `am start -n dev.unafk/.MainActivity --es stream <ip>`
             var autoStream = intent.getStringExtra("stream")
             var last = ""
             while (running) {
@@ -73,7 +143,7 @@ class MainActivity : Activity() {
                     val ip = autoStream
                     autoStream = null
                     intent.removeExtra("stream")
-                    ui.post { openStream(ip, ip) }
+                    ui.post { openDevice(ip, ip, listOf(ip to ip)) }
                 }
                 Thread.sleep(1500)
             }
@@ -87,8 +157,8 @@ class MainActivity : Activity() {
 
     private fun deviceName(): String {
         val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
-            ?: android.os.Build.MODEL ?: "headset"
-        return name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "headset" }
+            ?: android.os.Build.MODEL ?: fallbackName
+        return name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { fallbackName }
     }
 
     private fun render(s: JSONObject) {
@@ -96,6 +166,8 @@ class MainActivity : Activity() {
         val authUrl = s.optString("authUrl")
         val error = s.optString("error")
         signOut.visibility = if (state == "Running") View.VISIBLE else View.GONE
+        for (b in extras) b.visibility = signOut.visibility
+        signIn.visibility = if (canOpenSignIn && state == "NeedsLogin" && authUrl.isNotEmpty()) View.VISIBLE else View.GONE
 
         if (state == "Running") {
             val self = s.optJSONObject("self")
@@ -112,7 +184,8 @@ class MainActivity : Activity() {
         when {
             state == "NeedsLogin" && authUrl.isNotEmpty() -> {
                 headline.text = "Sign in to Tailscale"
-                detail.text = "Scan this with your phone, or open:\n$authUrl"
+                detail.text = if (canOpenSignIn) "Open the sign-in page, or scan this from another device:\n$authUrl"
+                else "Scan this with your phone, or open:\n$authUrl"
                 if (authUrl != shownAuthUrl) {
                     qr.setImageBitmap(qrBitmap(authUrl))
                     shownAuthUrl = authUrl
@@ -132,19 +205,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openStream(name: String, ip: String) {
-        startActivity(
-            Intent(this, StreamActivity::class.java)
-                .putExtra(StreamActivity.EXTRA_NAME, name)
-                .putExtra(StreamActivity.EXTRA_IP, ip)
-                // Debug switches, passed through from `am start … --ez snapshot true`.
-                .putExtra(StreamActivity.EXTRA_SNAPSHOT, intent.getBooleanExtra(StreamActivity.EXTRA_SNAPSHOT, false))
-                .putExtra(StreamActivity.EXTRA_DIRECT_PORT, intent.getIntExtra(StreamActivity.EXTRA_DIRECT_PORT, 0))
-                .putExtra(StreamActivity.EXTRA_HEIGHT, intent.getIntExtra(StreamActivity.EXTRA_HEIGHT, 0))
-                .putExtra(StreamActivity.EXTRA_KBPS, intent.getIntExtra(StreamActivity.EXTRA_KBPS, 0))
-        )
-    }
-
     private fun renderDevices(s: JSONObject) {
         val devices = s.optJSONArray("devices") ?: return
         // Rebuilding the rows on every poll would swallow a click that is in
@@ -154,6 +214,9 @@ class MainActivity : Activity() {
         if (key == shownDevices && list.childCount > 0) return
         shownDevices = key
         list.removeAllViews()
+        val all = (0 until devices.length()).map { devices.getJSONObject(it) }
+            .filter { it.optBoolean("online") }.map { it.optString("name") to it.optString("ip") }
+        onlineDevices = all
         if (devices.length() == 0) {
             list.addView(text("No other devices on this tailnet yet.", 16f, MUTED))
         }
@@ -176,7 +239,7 @@ class MainActivity : Activity() {
                     val ip = d.optString("ip")
                     setOnClickListener {
                         headline.text = "Connecting to $name…"
-                        openStream(name, ip)
+                        openDevice(name, ip, all)
                     }
                 } else {
                     setBackgroundColor(CARD)
@@ -200,6 +263,15 @@ class MainActivity : Activity() {
         detail = text("", 15f, MUTED).apply { setTextIsSelectable(true) }
         qr = ImageView(this).apply { visibility = View.GONE }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        signIn = Button(this).apply {
+            text = "Open sign-in page"
+            visibility = View.GONE
+            setOnClickListener {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(shownAuthUrl))) }
+            }
+        }
+        extras.addAll(extraButtons())
+        for (b in extras) b.visibility = View.GONE
         signOut = Button(this).apply {
             text = "Sign out"
             visibility = View.GONE
@@ -213,8 +285,12 @@ class MainActivity : Activity() {
             addView(qr, LinearLayout.LayoutParams(dp(260), dp(260)).apply {
                 topMargin = dp(24); gravity = Gravity.CENTER_HORIZONTAL
             })
+            addView(signIn, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(16) })
+            for (b in extras) addView(b, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(16) })
             addView(list, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
             addView(signOut, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(24) })
+            val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+            addView(text("${applicationInfo.loadLabel(packageManager)} $version", 13f, MUTED), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(16) })
         }
         return ScrollView(this).apply {
             setBackgroundColor(BG)
@@ -238,7 +314,7 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private companion object {
-        const val TAG = "QuestRemote"
+        const val TAG = "unafk"
         const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
         const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
         val BG = Color.rgb(16, 18, 24)

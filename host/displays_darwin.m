@@ -68,14 +68,17 @@ uint32_t qrAddVirtual(int w, int h) {
 	@autoreleasepool {
 	static unsigned int serial = 0;
 	CGVirtualDisplayDescriptor *d = [CGVirtualDisplayDescriptor new];
-	d.name = [NSString stringWithFormat:@"Quest Screen %u", ++serial];
+	d.name = [NSString stringWithFormat:@"unafk screen %u", ++serial];
 	d.maxPixelsWide = (unsigned int)w;
 	d.maxPixelsHigh = (unsigned int)h;
 	// Claims the size of a ~27" panel so macOS picks a normal UI scale.
 	d.sizeInMillimeters = CGSizeMake(597, 597.0 * h / w);
-	d.productID = 0x5152;
+	// macOS remembers settings per monitor identity and would give a new
+	// screen the resolution of an earlier one with the same identity, so the
+	// size is part of it.
+	d.productID = 0x5100 + (serial & 0xff);
 	d.vendorID = 0x5152;
-	d.serialNum = serial;
+	d.serialNum = (unsigned int)(w * 10000 + h);
 	d.queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 	CGVirtualDisplay *v = [[CGVirtualDisplay alloc] initWithDescriptor:d];
 	if (!v) return 0;

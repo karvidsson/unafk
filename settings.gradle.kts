@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "quest-remote"
-include(":app")
+rootProject.name = "unafk"
+include(":app", ":shared", ":android")

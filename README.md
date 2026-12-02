@@ -1,4 +1,4 @@
-# quest-remote
+# unafk
 
 Remote desktop for Meta Quest headsets. Your computer's screen appears as a
 window in the headset, and the headset's pointer and keyboard control it.
@@ -26,14 +26,16 @@ Not affiliated with Meta or Tailscale.
 
 ## Layout
 
-One repository, two programs:
+One repository, two apps and the host they connect to:
 
 | Path | What it is |
 | --- | --- |
-| `app/` | The headset app. Kotlin, a plain 2D Android app that Horizon OS runs as a window. |
+| `app/` | The headset app (unafk). Kotlin: 2D windows that Horizon OS places, and an immersive workspace built on Meta Spatial SDK. |
+| `android/` | The Android app (unafk): the same remote desktop for an Android phone or tablet with a monitor, keyboard and mouse plugged in. Early and untested. |
+| `shared/` | Code both apps use: Tailscale sign-in, the device list, and the connection to a host. |
 | `tsbridge/` | Go library that runs a Tailscale node inside the app (`tsnet`). Built into `app/libs/tsbridge.aar` with gomobile. |
 | `host/` | The program on the computer being controlled (macOS). Go, with Objective-C for capture and displays. |
-| `host/capture/` | `qr-capture`, the helper the host starts per session: ScreenCaptureKit capture, VideoToolbox encoding, system audio. |
+| `host/capture/` | `unafk-capture`, the helper the host starts per session: ScreenCaptureKit capture, VideoToolbox encoding, system audio. |
 | `scripts/` | Build scripts. |
 
 ## Requirements
@@ -57,15 +59,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 # Mac host
 ./scripts/make-signing-identity.sh  # once per machine, see below
-./scripts/build-host.sh             # builds build/QuestRemoteHost.app
-cp -R build/QuestRemoteHost.app /Applications/
-open /Applications/QuestRemoteHost.app
+./scripts/build-host.sh             # builds build/unafk-host.app
+cp -R build/unafk-host.app /Applications/
+open /Applications/unafk-host.app
 ```
 
-On first run, allow **QuestRemoteHost** in System Settings → Privacy &
+On first run, allow **unafk-host** in System Settings → Privacy &
 Security under both **Screen Recording** and **Accessibility**, then restart
-the host. It has no window; it logs to `~/Library/Logs/QuestRemoteHost.log`.
-Quit it with `pkill -f quest-remote-host`.
+the host. It has no window; it logs to `~/Library/Logs/unafk-host.log`.
+Quit it with `pkill -f unafk-host`.
 
 ### Why the signing identity
 
@@ -75,9 +77,12 @@ creates a self-signed certificate in its own keychain file under `signing/`
 (git-ignored) and adds that keychain to your search list. Skip it and the host
 is ad-hoc signed instead.
 
+Android app: `./gradlew :android:assembleDebug`, then
+`adb install -r android/build/outputs/apk/debug/android-debug.apk`.
+
 ## Using it
 
-1. Open **Quest Remote** in the headset (under Unknown Sources).
+1. Open **unafk** in the headset (under Unknown Sources).
 2. The first time, scan the QR code with your phone and approve the headset in
    Tailscale.
 3. Pick a computer from the list.
@@ -122,10 +127,10 @@ one JSON line listing the displays and closes.
 
 ## Debugging
 
-- Headset logs: `adb logcat -s GoLog QuestRemote` (a stats line every 5 s
+- Headset logs: `adb logcat -s GoLog unafk` (a stats line every 5 s
   while streaming).
 - Start a stream without wearing the headset:
-  `adb shell am start -n dev.questremote/.MainActivity --es stream <tailscale-ip>`
+  `adb shell am start -n dev.unafk.quest/dev.unafk.MainActivity --es stream <tailscale-ip>`
   Optional: `--ei height 1080`, `--ei kbps 8000`, `--ez snapshot true` (saves a
   decoded frame to the app's `files/snapshot.png`).
 - Keep an unworn headset awake:

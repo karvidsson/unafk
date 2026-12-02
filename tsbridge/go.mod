@@ -1,4 +1,4 @@
-module questremote/tsbridge
+module unafk/tsbridge
 
 go 1.27.4
 

@@ -17,6 +17,10 @@ type display struct {
 	H       int    `json:"h"`
 	Main    bool   `json:"main"`
 	Virtual bool   `json:"virtual"`
+	// X and Y place the screen in the Mac's arrangement, in points; the
+	// viewer uses them to show screens in the same order.
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 	// Position and size in the points macOS uses for mouse coordinates.
 	x, y, pw, ph float64
 }
@@ -29,6 +33,7 @@ func displays() []display {
 	for _, r := range raw[:n] {
 		d := display{
 			ID: uint32(r.id), W: int(r.pw), H: int(r.ph), Main: r.main != 0, Virtual: r.virt != 0,
+			X: float64(r.x), Y: float64(r.y),
 			x: float64(r.x), y: float64(r.y), pw: float64(r.w), ph: float64(r.h),
 		}
 		if d.Virtual {

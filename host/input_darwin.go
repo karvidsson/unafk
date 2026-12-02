@@ -92,27 +92,75 @@ func canControl() bool   { return C.axTrusted() != 0 }
 func canSeeScreen() bool { return C.screenAccess() != 0 }
 func askForPermissions() { C.requestScreenAccess(); C.requestAX() }
 
-// injector turns the client's normalised pointer and key messages into macOS
-// events. It tracks button state because macOS wants "dragged" rather than
-// "moved" while a button is held, and a click count for double-clicks.
+// injector turns one viewer window's normalised pointer and key messages into
+// macOS events. Each window shows one display, but the Mac has one pointer, so
+// the button and position state is shared by all of them (see pointer).
 type injector struct {
+	display uint32 // the screen this window's pointer positions refer to
+}
+
+// pointer is the Mac's single pointer as the viewers have left it. It tracks
+// button state because macOS wants "dragged" rather than "moved" while a
+// button is held, and a click count for double-clicks.
+//
+// Sharing it is what lets a drag cross from one window to another: the press
+// arrives from the window where it started, and the movement may then arrive
+// from that window (positions beyond its edge) or from the window the pointer
+// is now over (ordinary positions), depending on the headset.
+var pointer struct {
 	mu        sync.Mutex
 	held      [3]bool
+	heldBy    uint32 // display whose window pressed the button
 	flags     uint64
 	lastClick time.Time
 	clicks    int
 	x, y      float64
-	display   uint32 // the screen this viewer's pointer positions refer to
+	inside    uint32 // display whose window last reported a position within itself
+	insideAt  time.Time
 }
 
-func (in *injector) pos(nx, ny float64) (float64, float64) {
+func anyHeld() bool { return pointer.held[0] || pointer.held[1] || pointer.held[2] }
+
+// place turns a window's position into a point on the desktop and reports
+// whether to use it. Call with pointer.mu held.
+func (in *injector) place(nx, ny float64) bool {
 	// Looked up every time: the arrangement changes when screens are added
 	// or the main one is switched.
-	if d, ok := findDisplay(in.display); ok {
-		// Stay just inside the far edges so the pointer cannot land on a neighbour.
-		in.x, in.y = d.x+clamp(nx)*(d.pw-1), d.y+clamp(ny)*(d.ph-1)
+	all := displays()
+	var d display
+	found := false
+	for _, c := range all {
+		if c.ID == in.display {
+			d, found = c, true
+		}
 	}
-	return in.x, in.y
+	if !found {
+		return false
+	}
+	within := nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1
+	if within {
+		pointer.inside, pointer.insideAt = in.display, time.Now()
+	} else if !anyHeld() {
+		nx, ny = clamp(nx), clamp(ny)
+	} else if pointer.inside != in.display && time.Since(pointer.insideAt) < 300*time.Millisecond {
+		// Mid-drag, and another window is reporting the pointer inside itself:
+		// that one knows better where it is.
+		return false
+	}
+	// Stay just inside the far edges so the pointer cannot land on a neighbour.
+	x, y := d.x+nx*(d.pw-1), d.y+ny*(d.ph-1)
+	if !within {
+		// Dragging past this window's edge continues onto whatever the Mac has
+		// there, but not off the desktop.
+		minX, minY, maxX, maxY := d.x, d.y, d.x+d.pw-1, d.y+d.ph-1
+		for _, c := range all {
+			minX, minY = min(minX, c.x), min(minY, c.y)
+			maxX, maxY = max(maxX, c.x+c.pw-1), max(maxY, c.y+c.ph-1)
+		}
+		x, y = min(max(x, minX), maxX), min(max(y, minY), maxY)
+	}
+	pointer.x, pointer.y = x, y
+	return true
 }
 
 func clamp(v float64) float64 {
@@ -126,19 +174,21 @@ func clamp(v float64) float64 {
 }
 
 func (in *injector) move(nx, ny float64) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	x, y := in.pos(nx, ny)
+	pointer.mu.Lock()
+	defer pointer.mu.Unlock()
+	if !in.place(nx, ny) {
+		return
+	}
 	t, b := evMoved, 0
 	switch {
-	case in.held[0]:
+	case pointer.held[0]:
 		t, b = evLeftDrag, 0
-	case in.held[1]:
+	case pointer.held[1]:
 		t, b = evRightDrag, 1
-	case in.held[2]:
+	case pointer.held[2]:
 		t, b = evOtherDrag, 2
 	}
-	C.postMouse(C.int(t), C.int(b), C.double(x), C.double(y), 0, C.ulonglong(in.flags))
+	C.postMouse(C.int(t), C.int(b), C.double(pointer.x), C.double(pointer.y), 0, C.ulonglong(pointer.flags))
 }
 
 // button: 0 left, 1 right, 2 middle.
@@ -146,24 +196,27 @@ func (in *injector) button(b int, down bool, nx, ny float64) {
 	if b < 0 || b > 2 {
 		return
 	}
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	x, y := in.pos(nx, ny)
+	pointer.mu.Lock()
+	defer pointer.mu.Unlock()
+	// A release keeps the pointer where the drag left it if this window's
+	// position is not to be trusted (see place).
+	in.place(nx, ny)
 	if down {
-		if time.Since(in.lastClick) < doubleClick {
-			in.clicks++
+		if time.Since(pointer.lastClick) < doubleClick {
+			pointer.clicks++
 		} else {
-			in.clicks = 1
+			pointer.clicks = 1
 		}
-		in.lastClick = time.Now()
+		pointer.lastClick = time.Now()
+		pointer.heldBy = in.display
 	}
-	in.held[b] = down
+	pointer.held[b] = down
 	types := [3][2]int{{evLeftUp, evLeftDown}, {evRightUp, evRightDown}, {evOtherUp, evOtherDown}}
 	t := types[b][0]
 	if down {
 		t = types[b][1]
 	}
-	C.postMouse(C.int(t), C.int(b), C.double(x), C.double(y), C.int(in.clicks), C.ulonglong(in.flags))
+	C.postMouse(C.int(t), C.int(b), C.double(pointer.x), C.double(pointer.y), C.int(pointer.clicks), C.ulonglong(pointer.flags))
 }
 
 func (in *injector) scroll(dx, dy float64) {
@@ -175,8 +228,8 @@ func (in *injector) key(androidCode int, down bool, meta int) {
 	if !ok {
 		return
 	}
-	in.mu.Lock()
-	defer in.mu.Unlock()
+	pointer.mu.Lock()
+	defer pointer.mu.Unlock()
 	var f uint64
 	if meta&androidShift != 0 {
 		f |= flagShift
@@ -190,7 +243,7 @@ func (in *injector) key(androidCode int, down bool, meta int) {
 	if meta&androidMeta != 0 {
 		f |= flagCommand
 	}
-	in.flags = f
+	pointer.flags = f
 	d := 0
 	if down {
 		d = 1
@@ -201,25 +254,28 @@ func (in *injector) key(androidCode int, down bool, meta int) {
 // text types a string one character at a time; macOS drops longer strings
 // attached to a single event.
 func (in *injector) text(s string) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
+	pointer.mu.Lock()
+	defer pointer.mu.Unlock()
 	for _, r := range s {
 		u := utf16.Encode([]rune{r})
 		C.postText((*C.UniChar)(unsafe.Pointer(&u[0])), C.int(len(u)))
 	}
 }
 
-// releaseAll lifts anything still held when a client disconnects, so the Mac
-// is not left with a stuck button.
+// releaseAll lifts anything this window still holds when it disconnects, so
+// the Mac is not left with a stuck button.
 func (in *injector) releaseAll() {
-	in.mu.Lock()
-	defer in.mu.Unlock()
+	pointer.mu.Lock()
+	defer pointer.mu.Unlock()
+	if pointer.heldBy != in.display {
+		return
+	}
 	ups := [3]int{evLeftUp, evRightUp, evOtherUp}
-	for b, h := range in.held {
+	for b, h := range pointer.held {
 		if h {
-			C.postMouse(C.int(ups[b]), C.int(b), C.double(in.x), C.double(in.y), 1, 0)
-			in.held[b] = false
+			C.postMouse(C.int(ups[b]), C.int(b), C.double(pointer.x), C.double(pointer.y), 1, 0)
+			pointer.held[b] = false
 		}
 	}
-	in.flags = 0
+	pointer.flags = 0
 }

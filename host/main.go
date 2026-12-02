@@ -1,4 +1,4 @@
-// quest-remote-host shares this Mac's main display with the Quest Remote app.
+// unafk-host shares this Mac's main display with the unafk app.
 //
 // It listens only on this machine's Tailscale address (and loopback, for local
 // testing) and accepts a connection only from a device owned by the same
@@ -114,6 +114,12 @@ type hello struct {
 	// about displays and are answered with one JSON line listing them; "app"
 	// and "apk" are for the headset app updating itself (see serveApp).
 	Cmd string `json:"cmd"`
+	// App says which app an "app"/"apk" request is about: "" is the headset
+	// app, "android" the phone app.
+	App string `json:"app"`
+	// Cursor false leaves the pointer out of the picture, for a viewer that
+	// draws its own.
+	Cursor *bool `json:"cursor"`
 	ID  uint32 `json:"id"`
 	W   int    `json:"w"`
 	// Display is the screen to stream; 0 means the main one.
@@ -130,6 +136,9 @@ type header struct {
 	Display uint32 `json:"display"`
 	Screen  bool   `json:"screen"`  // false: macOS Screen Recording permission missing
 	Control bool   `json:"control"` // false: macOS Accessibility permission missing
+	// NoPointer is true when the pointer was left out of the picture as the
+	// viewer asked. A host too old to do that never says so.
+	NoPointer bool `json:"nopointer"`
 }
 
 type event struct {
@@ -151,6 +160,49 @@ var (
 	sessCancel = map[uint32]context.CancelFunc{}
 )
 
+// Extra screens made for viewers only make sense while someone is looking at
+// the Mac through them. Left behind, they keep windows, and possibly the menu
+// bar and Dock, on a screen nobody at the Mac can see. So they go away a
+// little after the last viewer has left; a viewer that wants one asks again.
+var (
+	viewersMu  sync.Mutex
+	viewers    int
+	viewersGen int
+)
+
+const virtualScreenGrace = 45 * time.Second
+
+func viewerArrived() {
+	viewersMu.Lock()
+	viewers++
+	viewersGen++
+	viewersMu.Unlock()
+}
+
+func viewerLeft() {
+	viewersMu.Lock()
+	viewers--
+	viewersGen++
+	gen, none := viewersGen, viewers == 0
+	viewersMu.Unlock()
+	if !none {
+		return
+	}
+	time.AfterFunc(virtualScreenGrace, func() {
+		viewersMu.Lock()
+		still := viewers == 0 && viewersGen == gen
+		viewersMu.Unlock()
+		if !still {
+			return
+		}
+		for _, d := range displays() {
+			if d.Virtual {
+				log.Printf("no viewer left: removed virtual display %d: %v", d.ID, removeVirtualDisplay(d.ID))
+			}
+		}
+	})
+}
+
 func serve(conn net.Conn, who string) {
 	defer conn.Close()
 	if tc, ok := conn.(*net.TCPConn); ok {
@@ -170,7 +222,7 @@ func serve(conn net.Conn, who string) {
 		return
 	}
 	if h.Cmd == "app" || h.Cmd == "apk" {
-		serveApp(conn, who, h.Cmd == "apk")
+		serveApp(conn, who, h.Cmd == "apk", h.App)
 		return
 	}
 	if h.Cmd != "" {
@@ -184,8 +236,11 @@ func serve(conn net.Conn, who string) {
 	disp, ok := findDisplay(h.Display)
 	if !ok {
 		log.Printf("%s asked for display %d, which does not exist", who, h.Display)
+		conn.Write([]byte(`{"error":"This screen no longer exists on the computer."}` + "\n"))
 		return
 	}
+	viewerArrived()
+	defer viewerLeft()
 	outH := min(h.H, disp.H) &^ 1
 	outW := (disp.W * outH / disp.H) &^ 1
 
@@ -202,7 +257,7 @@ func serve(conn net.Conn, who string) {
 	// user put it to sleep by hand.
 	exec.Command("/usr/bin/caffeinate", "-u", "-t", "2").Start()
 
-	// The real screen comes from the qr-capture helper next to this binary
+	// The real screen comes from the unafk-capture helper next to this binary
 	// (ScreenCaptureKit + the hardware encoder). Without the Screen Recording
 	// permission, or if the helper fails, send a test pattern instead: the
 	// viewer then shows that the link works and only the permission is missing.
@@ -222,11 +277,15 @@ func serve(conn net.Conn, who string) {
 		n0     int
 	)
 	first := make([]byte, 64<<10)
+	cursorArg := "cursor"
+	if h.Cursor != nil && !*h.Cursor {
+		cursorArg = "nocursor"
+	}
 	if exe, err := os.Executable(); err == nil && canSeeScreen() {
-		cmd, video, err = run(filepath.Join(filepath.Dir(exe), "qr-capture"),
-			fmt.Sprint(outW), fmt.Sprint(outH), fmt.Sprint(h.FPS), fmt.Sprint(h.Kbps), fmt.Sprint(disp.ID))
+		cmd, video, err = run(filepath.Join(filepath.Dir(exe), "unafk-capture"),
+			fmt.Sprint(outW), fmt.Sprint(outH), fmt.Sprint(h.FPS), fmt.Sprint(h.Kbps), fmt.Sprint(disp.ID), cursorArg)
 		if err != nil {
-			log.Printf("qr-capture: %v", err)
+			log.Printf("unafk-capture: %v", err)
 		} else {
 			got := make(chan int, 1)
 			go func(r io.Reader) {
@@ -238,7 +297,7 @@ func serve(conn net.Conn, who string) {
 			case <-time.After(4 * time.Second):
 			}
 			if screen = n0 > 0; !screen {
-				log.Printf("qr-capture produced no video; sending the test pattern")
+				log.Printf("unafk-capture produced no video; sending the test pattern")
 				cmd.Process.Kill()
 				cmd.Wait()
 			}
@@ -262,7 +321,7 @@ func serve(conn net.Conn, who string) {
 	}
 	defer cmd.Wait()
 
-	hdr, _ := json.Marshal(header{Display: disp.ID, W: outW, H: outH, FPS: h.FPS, Screen: screen, Control: canControl()})
+	hdr, _ := json.Marshal(header{Display: disp.ID, W: outW, H: outH, FPS: h.FPS, Screen: screen, Control: canControl(), NoPointer: screen && cursorArg == "nocursor"})
 	if _, err := conn.Write(append(hdr, '\n')); err != nil {
 		return
 	}
@@ -335,7 +394,7 @@ func serveCommand(conn net.Conn, who string, h hello) {
 // headsets can update themselves from this host instead of over a USB cable.
 func appPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "QuestRemoteHost", "quest-remote.apk")
+	return filepath.Join(home, "Library", "Application Support", "unafk", "unafk-quest.apk")
 }
 
 // serveApp answers {"cmd":"app"} with the published app's size and SHA-256
@@ -343,12 +402,21 @@ func appPath() string {
 // followed by the file itself. Android only installs it over the running app
 // if it is signed with the same key, so this cannot be used to swap in
 // something else.
-func serveApp(conn net.Conn, who string, withFile bool) {
+func serveApp(conn net.Conn, who string, withFile bool, app string) {
 	var info struct {
 		Size   int64  `json:"size"`
 		SHA256 string `json:"sha256"`
+		// App repeats which app this is, so a viewer can tell a host that
+		// knows about several apps from an older one that only has the
+		// headset app and would hand that out whatever was asked for.
+		App string `json:"app"`
 	}
-	data, err := os.ReadFile(appPath())
+	info.App = app
+	path := appPath()
+	if app == "android" {
+		path = filepath.Join(filepath.Dir(path), "unafk-android.apk")
+	}
+	data, err := os.ReadFile(path)
 	if err == nil {
 		info.Size = int64(len(data))
 		info.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
@@ -371,7 +439,7 @@ func serveAudio(conn net.Conn, who string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(exe), "qr-capture"), "audio")
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(exe), "unafk-capture"), "audio")
 	cmd.Stderr = log.Writer()
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
@@ -417,12 +485,12 @@ func listen(addr string, ownerID int64) {
 
 func main() {
 	if home, err := os.UserHomeDir(); err == nil {
-		if f, err := os.OpenFile(filepath.Join(home, "Library", "Logs", "QuestRemoteHost.log"),
+		if f, err := os.OpenFile(filepath.Join(home, "Library", "Logs", "unafk-host.log"),
 			os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			log.SetOutput(io.MultiWriter(os.Stderr, f))
 		}
 	}
-	log.Printf("quest-remote-host starting (screen=%v control=%v)", canSeeScreen(), canControl())
+	log.Printf("unafk-host starting (screen=%v control=%v)", canSeeScreen(), canControl())
 	if !canSeeScreen() || !canControl() {
 		// Makes macOS show its permission prompts and list this app in
 		// System Settings → Privacy & Security.
