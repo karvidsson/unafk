@@ -13,7 +13,7 @@ app, and the host program they connect to. Working proof of concept.
 | `android/` | The phone app. Kotlin, plain Android views. For a phone with a monitor, keyboard and mouse attached. |
 | `shared/` | Android library both apps use: Tailscale sign-in and device list (`DevicesActivity`), the stream (`ScreenStream`), sound (`HostAudio`), self-update (`Updater`). |
 | `tsbridge/` | Go library that runs a Tailscale node inside the apps (`tsnet`), built with gomobile into `app/libs/tsbridge.aar`. |
-| `scripts/` | `build-host.sh`, `build-bridge.sh`, `publish-app.sh`, `make-signing-identity.sh`. |
+| `scripts/` | `build-host.sh`, `build-bridge.sh`, `publish-app.sh`, `make-signing-identity.sh`, `release.sh` (everything a release offers, into `build/release/`). |
 
 ## Building
 
@@ -39,7 +39,7 @@ The first JSON line of a connection decides what it is.
 - **Video:** `{"h","fps","kbps","display","cursor"}` → one header line `{"w","h","fps","display","screen","control","nopointer"}`, then H.264 Annex B. `cursor:false` leaves the pointer out of the picture; the header says `nopointer:true` when it did.
 - **Input**, as lines on the same connection: `{"t":"m","x","y"}` move, `b` button, `s` scroll, `k` key, `u` text. `x`,`y` are 0–1 across the streamed display; outside that range is allowed during a drag.
 - **Sound:** `{"audio":true}` → 48 kHz stereo 16-bit PCM.
-- **Screens:** `{"cmd":"displays"|"add"|"remove"|"main", ...}` → `{"displays":[{id,name,w,h,main,virtual,x,y,pw,ph}]}`. `add` creates a virtual screen of `w`×`h`. `x,y,pw,ph` are the arrangement in points.
+- **Screens:** `{"cmd":"displays"|"add"|"remove"|"main", ...}` → `{"displays":[{id,name,w,h,main,virtual,x,y,pw,ph}]}`. `add` creates a virtual screen of `w`×`h`. With `"take":true` the Mac's own screens are set to show it, which moves the desktop and every window onto it; the new screen then has `seen:true` and the real screens leave the list until it is removed. `x,y,pw,ph` are the arrangement in points.
 - **Updates:** `{"cmd":"app"|"apk","app":""|"android"}` → `{size,sha256,app}` and, for `apk`, the file. The echoed `app` tells a new host from an old one that only knows the headset app.
 
 - **Refusals:** a paused host answers any first line except an update with `{"error":"paused"}` and closes. A device whose session was ended at the Mac gets `{"ended":true,"error":"ended"}` on its next video connection for a few seconds, and must not reconnect by itself.
@@ -53,6 +53,7 @@ Older hosts ignore fields they do not know. Clients must check what came back (`
 - The host's bundle id (`dev.questremote.host`) and signing identity keep their old names: the Mac's Screen Recording and Accessibility approvals are tied to them.
 - The host runs AppKit on the main thread (`runUI`); the server runs in goroutines. The interface polls `goState` once a second and never holds Go state.
 - The session frame and tag are windows titled `unafk session sign`; `unafk-capture` leaves windows with that title out of the picture. Rename one and the other must follow.
+- Moving the desktop onto a fitted screen is done by mirroring the real screens onto the virtual one (`qrGather`), not by moving windows. Removing the virtual screen ends the mirroring first.
 - Virtual screens are removed 45 s after the last viewer leaves (`viewerLeft` in `host/main.go`). Clients that want one ask again on connect. Leaving them behind strands the Mac's menu bar and windows on a screen nobody can see.
 - A virtual screen's identity includes its size, because macOS remembers settings per monitor identity.
 - Android reserves ⌘ shortcuts, so the phone app swaps Ctrl and ⌘ by default. Keyboards disagree about which key is Alt, so app shortcuts accept Ctrl with Alt or with Meta. A shortcut that is not recognised goes through to the computer, where Ctrl+⌘+Q locks a Mac.

@@ -16,7 +16,7 @@ import (
 
 // version is shown in the menu and in setup. Keep it in step with the
 // Info.plist written by scripts/build-host.sh.
-const version = "0.2"
+const version = "0.1.0"
 
 // What the person at this Mac has chosen, kept across restarts.
 type settings struct {
@@ -278,7 +278,13 @@ func act(name, arg string) {
 		fmt.Sscan(arg, &id)
 		log.Printf("removed virtual display %d from the menu: %v", id, removeVirtualDisplay(id))
 	case "restore":
-		// Hand the menu bar and Dock back to a screen somebody at the Mac can see.
+		// Hand the desktop, menu bar and Dock back to a screen somebody at the Mac can see.
+		for _, d := range displays() {
+			if d.Seen {
+				log.Printf("gave the desktop back from display %d: %v", d.ID, releaseFrom(d.ID))
+				time.Sleep(time.Second)
+			}
+		}
 		for _, d := range displays() {
 			if !d.Virtual {
 				log.Printf("made display %d the main one again: %v", d.ID, setMainDisplay(d.ID))

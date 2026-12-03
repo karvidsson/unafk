@@ -178,6 +178,15 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
             })
             video.holder.addCallback(surfaces)
         }
+
+        // The keyboard follows the pointer: once the mouse is on the monitor, keys
+        // arrive at this window, not at the one on the phone.
+        override fun dispatchKeyEvent(ev: KeyEvent): Boolean = handleKey(ev) {
+            if (it.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (it.action == KeyEvent.ACTION_UP) finish()
+                true
+            } else false
+        }
     }
 
     private val surfaces = object : SurfaceHolder.Callback {
@@ -854,14 +863,20 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
     private fun chooseTarget() {
         val own = display?.displayId ?: Display.DEFAULT_DISPLAY
         val monitor = if (own != Display.DEFAULT_DISPLAY) null
-        else getSystemService(DisplayManager::class.java).getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
+        else getSystemService(DisplayManager::class.java).let { dm ->
+            // In desktop mode the monitor is an ordinary screen and may not be offered for presentations.
+            dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
+                ?: dm.displays.firstOrNull {
+                    it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF && it.flags and Display.FLAG_PRIVATE == 0
+                }
+        }
         if (monitor?.displayId == external?.display?.displayId && (monitor != null || video === localVideo)) return
         external?.dismiss()
         external = null
         if (monitor != null) {
             localVideo.visibility = View.GONE // frees its surface, which stops the stream
             val screen = Screen(monitor)
-            val shownOk = runCatching { screen.show() }.isSuccess
+            val shownOk = runCatching { screen.show() }.onFailure { Log.w(TAG, "no picture on display ${monitor.displayId}: $it") }.isSuccess
             if (shownOk) {
                 external = screen
                 video = screen.video
@@ -1003,7 +1018,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
         if (existing >= 0) { showScreen(existing, 0.5f); return }
         flash(Ui.Notice(Ui.Tone.INFO, R.drawable.ic_monitor_up, "Adding fitted screen…", "$w×$h to match this monitor."), 20000)
         thread(name = "fit") {
-            val result = runCatching { screenCommand("""{"cmd":"add","w":$w,"h":$h}""") }
+            val result = runCatching { screenCommand("""{"cmd":"add","w":$w,"h":$h,"take":true}""") }
             ui.post {
                 val list = result.getOrNull()
                 val made = list?.indexOfFirst { it.optLong("id") !in had } ?: -1
@@ -1331,7 +1346,10 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
         }
     }
 
-    override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(ev: KeyEvent): Boolean = handleKey(ev) { super.dispatchKeyEvent(it) }
+
+    /** Keys from either window. [system] is what the window does with a key that is not for the computer. */
+    private fun handleKey(ev: KeyEvent, system: (KeyEvent) -> Boolean): Boolean {
         when (ev.keyCode) {
             KeyEvent.KEYCODE_BACK -> {
                 // A right click must not count as Back.
@@ -1347,10 +1365,10 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
                     }
                     return true
                 }
-                return super.dispatchKeyEvent(ev)
+                return system(ev)
             }
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
-            KeyEvent.KEYCODE_POWER -> return super.dispatchKeyEvent(ev)
+            KeyEvent.KEYCODE_POWER -> return system(ev)
         }
         watchHold(ev)
         // The app's own shortcuts: Ctrl together with Alt, or with the key beside it. Keyboards

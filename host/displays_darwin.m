@@ -57,6 +57,11 @@ int qrListDisplays(QRDisplay *out, int max) {
 			}
 			d->main = CGDisplayIsMain(ids[i]);
 			d->virt = virtuals()[@(ids[i])] != nil;
+			d->seen = 0;
+			CGDirectDisplayID online[32];
+			uint32_t on = 0;
+			if (d->virt && CGGetOnlineDisplayList(32, online, &on) == kCGErrorSuccess)
+				for (uint32_t j = 0; j < on; j++) d->seen |= CGDisplayMirrorsDisplay(online[j]) == ids[i];
 		}
 	} }
 	return count;
@@ -91,7 +96,45 @@ uint32_t qrAddVirtual(int w, int h) {
 	}
 }
 
+// Mirroring is how the desktop moves: with every real screen showing the
+// virtual one there is a single desktop, of the virtual screen's size, and
+// macOS itself puts all windows on it. When the mirroring ends it puts them
+// back. Moving windows one by one would miss full-screen and minimised ones.
+int qrGather(uint32_t id) {
+	CGDirectDisplayID ids[32];
+	uint32_t n = 0;
+	if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return 0;
+	CGDisplayConfigRef cfg;
+	if (CGBeginDisplayConfiguration(&cfg) != kCGErrorSuccess) return 0;
+	int count = 0;
+	@autoreleasepool { @synchronized(virtuals()) {
+		if (!virtuals()[@(id)]) { CGCancelDisplayConfiguration(cfg); return 0; }
+		for (uint32_t i = 0; i < n; i++) {
+			if (ids[i] == id || virtuals()[@(ids[i])]) continue;
+			if (CGConfigureDisplayMirrorOfDisplay(cfg, ids[i], id) == kCGErrorSuccess) count++;
+		}
+	} }
+	if (count == 0) { CGCancelDisplayConfiguration(cfg); return 0; }
+	return CGCompleteDisplayConfiguration(cfg, kCGConfigureForSession) == kCGErrorSuccess;
+}
+
+int qrRelease(uint32_t id) {
+	CGDirectDisplayID ids[32];
+	uint32_t n = 0;
+	if (CGGetOnlineDisplayList(32, ids, &n) != kCGErrorSuccess) return 0;
+	CGDisplayConfigRef cfg;
+	if (CGBeginDisplayConfiguration(&cfg) != kCGErrorSuccess) return 0;
+	int count = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		if (CGDisplayMirrorsDisplay(ids[i]) != id) continue;
+		if (CGConfigureDisplayMirrorOfDisplay(cfg, ids[i], kCGNullDirectDisplay) == kCGErrorSuccess) count++;
+	}
+	if (count == 0) { CGCancelDisplayConfiguration(cfg); return 0; }
+	return CGCompleteDisplayConfiguration(cfg, kCGConfigureForSession) == kCGErrorSuccess;
+}
+
 int qrRemoveVirtual(uint32_t id) {
+	qrRelease(id); // give the Mac's own screens their desktop back first
 	@autoreleasepool {
 		@synchronized(virtuals()) {
 			if (!virtuals()[@(id)]) return 0;

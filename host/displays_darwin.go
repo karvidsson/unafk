@@ -25,6 +25,8 @@ type display struct {
 	// the arrangement. Mouse coordinates use points too.
 	PW float64 `json:"pw"`
 	PH float64 `json:"ph"`
+	// Seen is set on a virtual screen that the Mac's own screens show (see gather).
+	Seen bool `json:"seen,omitempty"`
 	x, y, pw, ph float64
 }
 
@@ -36,7 +38,7 @@ func displays() []display {
 	for _, r := range raw[:n] {
 		d := display{
 			ID: uint32(r.id), W: int(r.pw), H: int(r.ph), Main: r.main != 0, Virtual: r.virt != 0,
-			X: float64(r.x), Y: float64(r.y), PW: float64(r.w), PH: float64(r.h),
+			X: float64(r.x), Y: float64(r.y), PW: float64(r.w), PH: float64(r.h), Seen: r.seen != 0,
 			x: float64(r.x), y: float64(r.y), pw: float64(r.w), ph: float64(r.h),
 		}
 		if d.Virtual {
@@ -74,3 +76,8 @@ func findDisplay(id uint32) (display, bool) {
 func addVirtualDisplay(w, h int) uint32   { return uint32(C.qrAddVirtual(C.int(w), C.int(h))) }
 func removeVirtualDisplay(id uint32) bool { return C.qrRemoveVirtual(C.uint32_t(id)) != 0 }
 func setMainDisplay(id uint32) bool       { return C.qrSetMain(C.uint32_t(id)) != 0 }
+
+// gatherOn moves the Mac's desktop and windows onto virtual screen id by
+// making the real screens show it; releaseFrom gives them back.
+func gatherOn(id uint32) bool    { return C.qrGather(C.uint32_t(id)) != 0 }
+func releaseFrom(id uint32) bool { return C.qrRelease(C.uint32_t(id)) != 0 }

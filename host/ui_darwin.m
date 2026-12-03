@@ -668,11 +668,12 @@ static OSStatus hotKeyPressed(EventHandlerCallRef next, EventRef event, void *da
 	[root addSubview:map];
 	y += 84;
 	for (NSDictionary *d in displays) {
-		if (![d[@"virtual"] boolValue] || ![d[@"main"] boolValue]) continue;
+		if (![d[@"virtual"] boolValue] || !([d[@"main"] boolValue] || [d[@"seen"] boolValue])) continue;
+		BOOL seen = [d[@"seen"] boolValue];
 		Box *card = box(rgba(0xFFC81F, 0.08), rgba(0xFFC81F, 0.33), 2);
 		card.frame = NSMakeRect(P, y + 12, w, 50);
-		place(card, text([NSString stringWithFormat:@"%@ is the main screen", d[@"name"]], sans(12, 500), cFg()), 10, 10, w - 100);
-		place(card, text(@"Menu bar and Dock are out of sight here", sans(11, 400), cMuted()), 10, 27, w - 96);
+		place(card, text([NSString stringWithFormat:seen ? @"This Mac shows %@" : @"%@ is the main screen", d[@"name"]], sans(12, 500), cFg()), 10, 10, w - 100);
+		place(card, text(seen ? @"Desktop and windows were moved to it" : @"Menu bar and Dock are out of sight here", sans(11, 400), cMuted()), 10, 27, w - 96);
 		Box *restore = capsButton(@"Restore", 10, cFg(), nil, cPanel(), ^{ act(@"restore", @""); [me soon]; });
 		[restore setFrameOrigin:NSMakePoint(w - 10 - restore.frame.size.width, 14)];
 		[card addSubview:restore];
@@ -898,7 +899,8 @@ static OSStatus hotKeyPressed(EventHandlerCallRef next, EventRef event, void *da
 - (void)updateSigns {
 	NSArray<NSDictionary *> *peers = self.st[@"peers"];
 	NSMutableSet *remote = [NSMutableSet new];
-	for (NSDictionary *d in self.st[@"displays"]) if ([d[@"virtual"] boolValue]) [remote addObject:d[@"id"]];
+	// A virtual screen the Mac's own screens show is in front of someone at the Mac, so it gets the sign.
+	for (NSDictionary *d in self.st[@"displays"]) if ([d[@"virtual"] boolValue] && ![d[@"seen"] boolValue]) [remote addObject:d[@"id"]];
 	BOOL controlling = NO;
 	for (NSDictionary *p in peers) controlling |= [p[@"controlling"] boolValue];
 	NSString *who = peers.count == 0 ? @"" : peers.count == 1 ? peers.firstObject[@"name"] : [NSString stringWithFormat:@"%@ and %lu more", peers.firstObject[@"name"], (unsigned long)peers.count - 1];

@@ -74,11 +74,14 @@ type display struct {
 	// X and Y place the screen in the arrangement and PW, PH are its size,
 	// all in Hyprland's layout coordinates (logical pixels), so that a viewer
 	// can draw the arrangement. Pointer positions use the same coordinates.
-	X            float64 `json:"x"`
-	Y            float64 `json:"y"`
-	PW           float64 `json:"pw"`
-	PH           float64 `json:"ph"`
-	name         string  // Hyprland output name, e.g. DP-3
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	PW float64 `json:"pw"`
+	PH float64 `json:"ph"`
+	// Seen is never set here: this host cannot move the desktop onto a
+	// virtual screen (see gatherOn).
+	Seen         bool   `json:"seen,omitempty"`
+	name         string // Hyprland output name, e.g. DP-3
 	x, y, pw, ph float64
 }
 
@@ -236,3 +239,9 @@ func setMainDisplay(id uint32) bool {
 	}
 	return false
 }
+
+// gatherOn and releaseFrom move the desktop onto a virtual screen and back on
+// macOS. Hyprland keeps a workspace per output instead, so there is nothing
+// to move: a viewer that asked for it sees no "seen" screen and carries on.
+func gatherOn(id uint32) bool    { return false }
+func releaseFrom(id uint32) bool { return false }

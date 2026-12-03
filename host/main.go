@@ -116,6 +116,8 @@ type hello struct {
 	Cursor *bool `json:"cursor"`
 	ID  uint32 `json:"id"`
 	W   int    `json:"w"`
+	// Take, with "add", moves the Mac's desktop and windows onto the new screen.
+	Take bool `json:"take"`
 	// Display is the screen to stream; 0 means the main one.
 	Display uint32 `json:"display"`
 	H       int    `json:"h"`
@@ -381,6 +383,10 @@ func serveCommand(conn net.Conn, who string, h hello) {
 		id := addVirtualDisplay(w, ht)
 		log.Printf("%s added a %dx%d virtual screen: display %d", who, w, ht, id)
 		time.Sleep(time.Second) // the system takes a moment to bring a new display up
+		if h.Take && id != 0 {
+			log.Printf("moved the desktop onto display %d: %v", id, gatherOn(id))
+			time.Sleep(time.Second)
+		}
 	case "remove":
 		log.Printf("%s removed virtual display %d: %v", who, h.ID, removeVirtualDisplay(h.ID))
 		time.Sleep(time.Second)
