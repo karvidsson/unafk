@@ -192,7 +192,11 @@ Older hosts ignore fields they do not know, and clients check what came back.
 
 ## Known gaps
 
-- macOS host only.
+- The download is the macOS host, for Apple silicon. The Linux host is for
+  Hyprland only and is built from source (`scripts/install-host-linux.sh`).
+  There is no Windows host.
+- The macOS download is not signed with an Apple Developer ID, so macOS asks
+  you to allow it by hand the first time.
 - There are no automated tests.
 - Virtual screens use `CGVirtualDisplay`, a macOS class Apple does not
   document. It may stop working in a future macOS release. Virtual screens
