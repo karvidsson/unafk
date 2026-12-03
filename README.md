@@ -13,6 +13,8 @@
   <a href="#protocol">Protocol</a>
   &nbsp;·&nbsp;
   <a href="#security">Security</a>
+  &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 <p align="center">
@@ -209,6 +211,11 @@ Older hosts ignore fields they do not know, and clients check what came back.
   code; restart the app after approving.
 - On Pixel phones running Android 15 or later, a debug build shows a "not
   16 KB compatible" dialog at launch. It does not apply to Quest.
+
+## Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for how to build each part, what to say about testing, and how to report bugs.
 
 ## Licence
 
