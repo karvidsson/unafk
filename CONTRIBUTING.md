@@ -19,6 +19,10 @@ concept, so expect rough edges.
 
 The host protocol is described in the [README](README.md#protocol).
 
+If you work with a coding agent, [AGENTS.md](AGENTS.md) is written for it:
+the layout, build commands, the protocol in detail, and the things that are
+easy to get wrong. It is worth reading yourself too.
+
 ## Building
 
 ### The apps

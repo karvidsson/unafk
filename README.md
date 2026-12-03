@@ -21,6 +21,7 @@
   <a href="https://contrib.run/drive/karvidsson/unafk"><img src="https://contrib.run/shield/karvidsson/unafk/race.svg" alt="contrib.run: race this repo"></a>
   <a href="https://unafk.app"><img src="https://img.shields.io/badge/site-unafk.app-FF5C1A" alt="Site: unafk.app"></a>
   <img src="https://img.shields.io/badge/host-macOS%2013%2B-2F2F2F?logo=apple&logoColor=white" alt="Host: macOS 13 or later">
+  <img src="https://img.shields.io/badge/host-Linux%20%C2%B7%20Hyprland-2F2F2F?logo=linux&logoColor=white" alt="Host: Linux with Hyprland">
   <img src="https://img.shields.io/badge/apps-Android%20%C2%B7%20Meta%20Quest-2F2F2F?logo=android&logoColor=white" alt="Apps: Android and Meta Quest">
   <a href="https://tailscale.com"><img src="https://img.shields.io/badge/network-Tailscale-2F2F2F?logo=tailscale&logoColor=white" alt="Network: Tailscale"></a>
   <a href="https://github.com/karvidsson/unafk/commits/main"><img src="https://img.shields.io/github/last-commit/karvidsson/unafk?color=2F2F2F" alt="Last commit"></a>
@@ -39,8 +40,10 @@
 
 Three programs that find each other on your tailnet:
 
-- **The host** runs on the computer you want to reach. It lives in the Mac's
-  menu bar, shows who is connected, and lets you end a session from the Mac.
+- **The host** runs on the computer you want to reach: a Mac, or a Linux
+  computer running Hyprland. On the Mac it lives in the menu bar, shows who is
+  connected, and lets you end a session from the Mac. On Linux it runs in the
+  background as a user service.
 - **The phone app** turns an Android phone with a monitor, keyboard and mouse
   attached into a desk for your other computers. It also works on the phone's
   own screen.
@@ -51,11 +54,12 @@ Tailscale is built into both apps. Signing in to your tailnet is the only
 setup, and it is also the whole access model: the host answers only devices
 that belong to the same Tailscale user.
 
-Download the host at **[unafk.app](https://unafk.app)**, or build everything
+Download the Mac host at **[unafk.app](https://unafk.app)**, or build everything
 from this repository.
 
-> **Status: working proof of concept.** The host runs on macOS only. Much of
-> the code has been used by one person on a handful of devices. See
+> **Status: working proof of concept.** The host runs on macOS and on Linux
+> with Hyprland; the Linux host is newer and has no interface of its own. Much
+> of the code has been used by one person on a handful of devices. See
 > [Known gaps](#known-gaps).
 
 Not affiliated with Meta or Tailscale.
@@ -69,10 +73,10 @@ Not affiliated with Meta or Tailscale.
   mouse, or fingers. In the Meta Quest headset: controllers, hands, the on-screen
   keyboard, or a Bluetooth keyboard and mouse.
 - Plays the computer's sound.
-- Adds screens to the Mac that exist only for the viewer, sized to fit the
-  monitor in front of you, and removes them when you leave.
+- Adds screens to the computer that exist only for the viewer, sized to fit
+  the monitor in front of you, and removes them when you leave.
 - Switches between computers and screens from the keyboard.
-- Shows at the Mac that someone is connected: an orange frame around the
+- On the Mac, shows that someone is connected: an orange frame around the
   screen, the device's name, and an **End** button. Ctrl+Option+Esc ends every
   session.
 
@@ -80,8 +84,8 @@ Not affiliated with Meta or Tailscale.
 
 | Path | What it is |
 | --- | --- |
-| `host/` | The program on the computer being controlled (macOS). Go, with Objective-C for displays, input and the menu bar interface. |
-| `host/capture/` | `unafk-capture`, the helper the host starts per session: ScreenCaptureKit capture, VideoToolbox encoding, system audio. |
+| `host/` | The program on the computer being controlled. Go. On macOS with Objective-C for displays, input and the menu bar interface; on Linux with Hyprland in the `*_linux.go` files. |
+| `host/capture/` | `unafk-capture`, the macOS helper the host starts per session: ScreenCaptureKit capture, VideoToolbox encoding, system audio. |
 | `android/` | The phone app. Kotlin, plain Android views. |
 | `app/` | The Meta Quest headset app. Kotlin: 2D windows that Horizon OS places, and an immersive workspace built on Meta Spatial SDK. |
 | `shared/` | Code both apps use: Tailscale sign-in, the device list, the stream, sound and self-update. |
@@ -90,12 +94,15 @@ Not affiliated with Meta or Tailscale.
 
 ## Requirements
 
-- A Mac on macOS 13 or later to be controlled, with the Tailscale app signed
-  in. `ffmpeg` from Homebrew is used only for the test pattern shown when
-  Screen Recording is not allowed.
+- A computer to be controlled, signed in to Tailscale:
+  - a Mac on macOS 13 or later. `ffmpeg` from Homebrew is used only for the
+    test pattern shown when Screen Recording is not allowed; or
+  - a Linux computer running Hyprland, with `gpu-screen-recorder` (video),
+    `parec` (sound), `wtype` (text), optionally `wf-recorder` (virtual
+    screens), and write access to `/dev/uinput` (pointer and keys).
 - An Android phone, or a Meta Quest headset in developer mode.
 - To build: Go, `gomobile` and `gobind`, JDK 21, the Android SDK with an NDK,
-  and the Xcode command line tools.
+  and, for the Mac host, the Xcode command line tools.
 
 ## Build and install
 
@@ -113,6 +120,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk           # Meta Quest 
 ./scripts/build-host.sh             # builds build/unafk-host.app
 cp -R build/unafk-host.app /Applications/
 open /Applications/unafk-host.app
+
+# Linux host (Hyprland)
+./scripts/install-host-linux.sh     # builds ~/.local/bin/unafk-host, starts the user service
 ```
 
 The first time it opens, the host walks you through the two things macOS has
@@ -120,8 +130,13 @@ to allow, **Screen Recording** and **Accessibility**, and offers to start at
 login. After that it stays in the menu bar. It logs to
 `~/Library/Logs/unafk-host.log`.
 
+The Linux host runs as the systemd user service `unafk-host` whenever you are
+logged in to Hyprland. Its logs: `journalctl --user -u unafk-host`. The
+macOS host cannot be cross-built from Linux, and the Linux host is built only
+on Linux.
+
 `./scripts/publish-app.sh` offers the built apps through the host on the same
-Mac; each app's **Update app** button then installs them without a cable.
+computer; each app's **Update app** button then installs them without a cable.
 
 ### Why the signing identity
 
@@ -138,9 +153,10 @@ is ad-hoc signed instead.
    a browser, and approve the device.
 3. Pick a computer from the list.
 
-While the host runs it keeps the Mac's display awake, because a sleeping
+While the host runs on a Mac it keeps the display awake, because a sleeping
 display captures as black and then locks. **Keep awake** in the host's menu
-turns that off.
+turns that off. The Linux host keeps the screen from blanking and locking only
+while someone is connected.
 
 ## Protocol
 
@@ -176,9 +192,10 @@ Older hosts ignore fields they do not know, and clients check what came back.
   the tailnet are refused.
 - Traffic is encrypted by Tailscale (WireGuard). The protocol itself adds no
   encryption or authentication of its own.
-- Anyone who can use one of your signed-in devices can control the Mac,
+- Anyone who can use one of your signed-in devices can control the computer,
   including while it is unlocked and unattended. The frame on the Mac's screen
-  shows that it is happening; it does not prevent it.
+  shows that it is happening; it does not prevent it. The Linux host shows no
+  sign while a session runs.
 
 ## Debugging
 
@@ -199,8 +216,12 @@ Older hosts ignore fields they do not know, and clients check what came back.
   There is no Windows host.
 - The macOS download is not signed with an Apple Developer ID, so macOS asks
   you to allow it by hand the first time.
+- The Linux host works only under Hyprland and has no interface: no menu, no
+  frame around the screen and no way to end a session from the computer
+  except stopping the service. It captures physical monitors through KMS;
+  virtual screens need `wf-recorder` and are streamed without the pointer.
 - There are no automated tests.
-- Virtual screens use `CGVirtualDisplay`, a macOS class Apple does not
+- On the Mac, virtual screens use `CGVirtualDisplay`, a macOS class Apple does not
   document. It may stop working in a future macOS release. Virtual screens
   disappear when the host quits.
 - Video travels over TCP at a fixed bitrate. On a relayed Tailscale connection
