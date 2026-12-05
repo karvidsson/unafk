@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>Your own computers, from your phone or Meta Quest headset.</b><br>
-  Remote desktop over your own Tailscale network. No accounts, no relay service, no open ports.
+  Remote desktop over your own Tailscale network. A Tailscale account is required; no separate unafk account or public port forwarding. Tailscale may relay encrypted traffic when a direct connection is unavailable.
 </p>
 
 <p align="center">
@@ -106,13 +106,17 @@ Not affiliated with Meta or Tailscale.
 
 ## Build and install
 
+For the Android Google Play bundle and its release checks, see
+[Android store release](docs/store-release.md). Direct builds keep host-provided
+updates; the Play flavor receives updates through Google Play only.
+
 ```bash
 . ./env.sh                          # tool locations; edit or override as needed
 
 # Apps
 ./scripts/build-bridge.sh           # needed once, and after changing tsbridge/
-./gradlew :android:assembleDebug :app:assembleDebug
-adb install -r android/build/outputs/apk/debug/android-debug.apk   # phone
+./gradlew :android:assembleDirectDebug :app:assembleDebug
+adb install -r android/build/outputs/apk/direct/debug/android-direct-debug.apk   # phone
 adb install -r app/build/outputs/apk/debug/app-debug.apk           # Meta Quest headset
 
 # Mac host

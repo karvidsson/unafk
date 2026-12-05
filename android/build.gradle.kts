@@ -7,15 +7,20 @@ plugins {
 
 android {
     namespace = "dev.unafk.android"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.unafk.android"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 12
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = 13
+        versionName = "0.1.1"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") { dimension = "distribution" }
+        create("play") { dimension = "distribution" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

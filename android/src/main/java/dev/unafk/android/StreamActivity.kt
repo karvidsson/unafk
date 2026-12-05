@@ -240,7 +240,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
             addView(modal, FrameLayout.LayoutParams(MATCH, MATCH))
             // Keep clear of the status bar, camera cutout and gesture bar.
             setOnApplyWindowInsetsListener { v, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val bars = insets.safeBars()
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
             }
@@ -783,7 +783,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
     }
 
     /** True when this window is on a monitor itself (desktop mode): the controls are then used with a mouse. */
-    private fun onMonitor() = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+    private fun onMonitor() = currentDisplay().displayId != Display.DEFAULT_DISPLAY
 
     /** Decides which of the handle, the drawer and the edge bar are on the picture. */
     private fun applyChrome() {
@@ -824,12 +824,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
     private fun setFull(on: Boolean) {
         if (external != null && on) return // the picture already has the whole monitor
         full = on
-        window.insetsController?.let {
-            if (on) {
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                it.hide(WindowInsets.Type.systemBars())
-            } else it.show(WindowInsets.Type.systemBars())
-        }
+        window.showFullScreen(on)
         if (android.os.Build.VERSION.SDK_INT >= 34) runCatching {
             requestFullscreenMode(if (on) FULLSCREEN_MODE_REQUEST_ENTER else FULLSCREEN_MODE_REQUEST_EXIT, null)
         }
@@ -861,7 +856,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
      * (desktop mode), the picture simply stays in the window.
      */
     private fun chooseTarget() {
-        val own = display?.displayId ?: Display.DEFAULT_DISPLAY
+        val own = currentDisplay().displayId
         val monitor = if (own != Display.DEFAULT_DISPLAY) null
         else getSystemService(DisplayManager::class.java).let { dm ->
             // In desktop mode the monitor is an ordinary screen and may not be offered for presentations.
@@ -991,7 +986,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
 
     /** The size of the display the picture is on, in pixels, wider than tall. */
     private fun monitorSize(): Pair<Int, Int> {
-        val mode = (video?.display ?: display)?.mode ?: return 1920 to 1080
+        val mode = (video?.display ?: currentDisplay()).mode
         val w = maxOf(mode.physicalWidth, mode.physicalHeight)
         val h = minOf(mode.physicalWidth, mode.physicalHeight)
         return minOf(w, 3840) to minOf(h, 2160)
@@ -1062,7 +1057,7 @@ class StreamActivity : Activity(), DisplayManager.DisplayListener {
         stream?.stop()
         picture = false
         // No point asking for more rows than the monitor has.
-        val rows = (video?.display ?: display)?.mode?.physicalHeight ?: 1080
+        val rows = (video?.display ?: currentDisplay()).mode.physicalHeight
         val height = if (relayed) 720 else minOf(maxOf(rows, 720), 1440)
         val kbps = if (relayed) 3000 else if (height > 1080) 20000 else 14000
         val s = ScreenStream(d.getLong("id"), { hostPort }, { height }, { kbps })

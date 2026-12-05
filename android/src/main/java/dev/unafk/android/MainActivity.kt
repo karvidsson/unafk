@@ -24,7 +24,7 @@ class MainActivity : DevicesActivity() {
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val here = display?.displayId ?: Display.DEFAULT_DISPLAY
+        val here = currentDisplay().displayId
         if (here == Display.DEFAULT_DISPLAY || intent.getBooleanExtra(EXTRA_MOVED, false)) return
         runCatching {
             startActivity(

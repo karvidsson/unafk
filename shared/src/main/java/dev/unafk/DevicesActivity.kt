@@ -22,6 +22,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import dev.unafk.shared.R
+import dev.unafk.shared.BuildConfig
 import org.json.JSONObject
 import tsbridge.Tsbridge
 import java.io.File
@@ -181,6 +182,7 @@ abstract class DevicesActivity : Activity() {
      * [quiet] says nothing unless there is one.
      */
     protected fun checkForUpdate(install: Boolean, quiet: Boolean) {
+        if (!BuildConfig.HOST_UPDATES) return
         if (updating) return
         updating = true
         if (!quiet) show(Update.Looking)
@@ -460,9 +462,16 @@ abstract class DevicesActivity : Activity() {
             }
         }
 
-        if (looksForUpdates && !lookedForUpdate && online.isNotEmpty() && openable.none { it.online && it.host == null }) {
+        if (BuildConfig.HOST_UPDATES && looksForUpdates && !lookedForUpdate && online.isNotEmpty() && openable.none { it.online && it.host == null }) {
             lookedForUpdate = true
             checkForUpdate(install = false, quiet = true)
+        }
+    }
+
+    private fun privacyLink() = Ui.text(this, "Privacy", 13f, Ui.ACCENT).apply {
+        setPadding(dp(8), dp(12), dp(8), dp(12))
+        setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://unafk.app/privacy/"))) }
         }
     }
 
@@ -494,7 +503,7 @@ abstract class DevicesActivity : Activity() {
                 addView(FrameLayout(context).apply {
                     background = Ui.box(context, QR_PAPER)
                     setPadding(dp(8), dp(8), dp(8), dp(8))
-                    addView(qr, FrameLayout.LayoutParams(dp(180), dp(180)))
+                    addView(qr, FrameLayout.LayoutParams(dp(180), dp(180), Gravity.CENTER))
                 })
                 addView(link, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(16) })
             }, lp(top = 32))
@@ -515,6 +524,8 @@ abstract class DevicesActivity : Activity() {
                 addView(View(context).apply { setBackgroundColor(Ui.WARN) }, LinearLayout.LayoutParams(dp(8), dp(8)))
                 addView(Ui.label(context, "Waiting for sign-in…", 13f, Ui.MUTED, caps = false), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { marginStart = dp(8) })
             }, lp(top = 32))
+            addView(Ui.text(context, "Tailscale handles network sign-in, device details and connection diagnostics.", 13f, Ui.MUTED), lp(top = 24))
+            addView(privacyLink(), lp(top = 12))
         }
 
         // ---- the list ----
@@ -577,9 +588,12 @@ abstract class DevicesActivity : Activity() {
                 setOnClickListener { thread { runCatching { Tsbridge.logout() } } }
             })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(privacyLink())
             addView(Ui.label(context, "v$version", 12f, Ui.FAINT).apply {
                 setPadding(dp(24), dp(12), 0, dp(12))
-                setOnClickListener { checkForUpdate(install = false, quiet = false) }
+                if (BuildConfig.HOST_UPDATES) {
+                    setOnClickListener { checkForUpdate(install = false, quiet = false) }
+                }
             })
         }
         listPage = LinearLayout(this).apply {
