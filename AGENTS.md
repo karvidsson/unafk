@@ -25,15 +25,16 @@ on Linux with Hyprland. Working proof of concept. For contributors, see
 ```
 . ./env.sh                                   # JDK, Android SDK, PATH (adb, javap); defaults suit Homebrew on Apple silicon
 scripts/build-bridge.sh                      # once, and after changing tsbridge/
-./gradlew :app:assembleDebug :android:assembleDebug
+./gradlew :app:assembleDebug :android:assembleDirectDebug
 scripts/build-host.sh                        # macOS only → build/unafk-host.app
 scripts/install-host-linux.sh                # Linux only → ~/.local/bin/unafk-host + user service
 scripts/publish-app.sh                       # offers both APKs through the host on this computer
 ```
 
-- APKs: `app/build/outputs/apk/debug/app-debug.apk`, `android/build/outputs/apk/debug/android-debug.apk`.
+- APKs: `app/build/outputs/apk/debug/app-debug.apk`, `android/build/outputs/apk/direct/debug/android-direct-debug.apk`.
 - The macOS host builds only on a Mac: it needs cgo, so `GOOS=darwin` cannot be cross-built. It is installed by replacing `/Applications/unafk-host.app` and reopening it. Its log is `~/Library/Logs/unafk-host.log`.
-- Published APKs live in `~/Library/Application Support/unafk/` on a Mac and `~/.local/share/unafk/` on Linux (`unafk-quest.apk`, `unafk-android.apk`). Each app's **Update app** button fetches from any reachable host.
+- Published direct APKs live in `~/Library/Application Support/unafk/` on a Mac and `~/.local/share/unafk/` on Linux (`unafk-quest.apk`, `unafk-android.apk`). Their **Update app** button fetches from any reachable host. The Android `play` flavor has no host updater and receives updates through Google Play.
+- Store builds: see `docs/store-release.md` and `scripts/build-play.sh`. Check both Android flavors and the Quest build when changing `shared/`.
 - A library module cannot embed a local AAR: `:shared` uses `compileOnly` for `tsbridge.aar`, each app uses `implementation`.
 - Bump `versionCode`/`versionName` in the app's `build.gradle.kts` with each build that goes to a device; the version is shown on the device list.
 - Linux host: `scripts/install-host-linux.sh` builds `~/.local/bin/unafk-host` and runs it as the systemd user service `unafk-host` (logs: `journalctl --user -u unafk-host`). It needs `gpu-screen-recorder` (video; KMS, so physical monitors only), `wf-recorder` (virtual screens, optional), `parec` (sound), `wtype` (text) and write access to `/dev/uinput`. Settings are in `~/.config/unafk/host.json`.
@@ -44,7 +45,7 @@ scripts/publish-app.sh                       # offers both APKs through the host
 There are no automated tests. Before calling a change done:
 
 - Host: `go vet ./...` and `go build` in `host/` on the platform you changed.
-- Apps: `./gradlew :app:assembleDebug :android:assembleDebug`.
+- Apps: `./gradlew :app:assembleDebug :android:assembleDirectDebug`.
 - Anything that changes behaviour: try it by hand, and say what you tried and on which device and host. If it was only compiled, say so.
 
 ## Host protocol (TCP 47800, tailnet only)

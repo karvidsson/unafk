@@ -9,6 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "dev.unafk.quest"
+        // Quest retains host-delivered updates; the Play flavor is phone-only.
+        missingDimensionStrategy("distribution", "direct")
         minSdk = 34 // Horizon OS on Quest 3/3S; required by Meta Spatial SDK
         targetSdk = 34
         versionCode = 12

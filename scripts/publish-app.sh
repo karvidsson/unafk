@@ -18,4 +18,4 @@ publish() {
     echo "published $2 $( (sha256sum 2>/dev/null || shasum -a 256) < "$DEST/$2" | cut -c1-12)…"
 }
 publish app/build/outputs/apk/debug/app-debug.apk unafk-quest.apk
-publish android/build/outputs/apk/debug/android-debug.apk unafk-android.apk
+publish android/build/outputs/apk/direct/debug/android-direct-debug.apk unafk-android.apk

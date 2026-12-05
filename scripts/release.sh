@@ -23,8 +23,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 scripts/build-bridge.sh
-./gradlew --quiet :android:assembleRelease :app:assembleRelease
-cp android/build/outputs/apk/release/android-release.apk "$OUT/unafk-android-$VERSION.apk"
+./gradlew --quiet :android:assembleDirectRelease :app:assembleRelease
+cp android/build/outputs/apk/direct/release/android-direct-release.apk "$OUT/unafk-android-$VERSION.apk"
 cp app/build/outputs/apk/release/app-release.apk "$OUT/unafk-quest-$VERSION.apk"
 # A release must not go out unsigned or signed with a debug key.
 APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
