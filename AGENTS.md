@@ -18,7 +18,9 @@ on Linux with Hyprland. Working proof of concept. For contributors, see
 | `android/` | The phone app. Kotlin, plain Android views. For a phone with a monitor, keyboard and mouse attached. |
 | `shared/` | Android library both apps use: Tailscale sign-in and device list (`DevicesActivity`), the stream (`ScreenStream`), sound (`HostAudio`), self-update (`Updater`). |
 | `tsbridge/` | Go library that runs a Tailscale node inside the apps (`tsnet`), built with gomobile into `app/libs/tsbridge.aar`. |
-| `scripts/` | `build-host.sh`, `build-bridge.sh`, `install-host-linux.sh`, `publish-app.sh`, `make-signing-identity.sh`, `release.sh` (everything a release offers, into `build/release/`). |
+| `scripts/` | `build-host.sh` (Mac host, universal), `package-host-mac.sh` (installer .dmg and update .zip, notarised when a Developer ID and notary login are there), `build-host-linux.sh` (release tarballs, cross-built), `install-linux.sh` (what `unafk.app/install` serves), `install-host-linux.sh` (build and run from source), `build-bridge.sh`, `publish-app.sh`, `make-signing-identity.sh`, `release.sh` (everything a release offers, into `build/release/`). |
+| `host/installer/` | The Mac app icon and the installer window: `render.py` draws them, the results are committed. |
+| `host/updatelist/` | Writes and signs `host-update.json`, the list running hosts update from. |
 
 ## Building
 
@@ -33,6 +35,8 @@ scripts/publish-app.sh                       # offers both APKs through the host
 
 - APKs: `app/build/outputs/apk/debug/app-debug.apk`, `android/build/outputs/apk/debug/android-debug.apk`.
 - The macOS host builds only on a Mac: it needs cgo, so `GOOS=darwin` cannot be cross-built. It is installed by replacing `/Applications/unafk-host.app` and reopening it. Its log is `~/Library/Logs/unafk-host.log`.
+- The host's version is `const version` in `host/state.go`; the build scripts read it from there. A release is one version for the host and both apps.
+- Host self-update is `host/update.go` (shared: signed list, download, checks) with `update_darwin.go` (swap the app bundle, only for a build that satisfies the running copy's designated requirement) and `update_linux.go` (replace the binary and exec it). `UNAFK_UPDATE_URL` points a host at another feed for testing; the list must still be signed by the release key. Never change `updateKey` or the Mac signing identity casually: hosts in the field stop updating themselves.
 - Published APKs live in `~/Library/Application Support/unafk/` on a Mac and `~/.local/share/unafk/` on Linux (`unafk-quest.apk`, `unafk-android.apk`). Each app's **Update app** button fetches from any reachable host.
 - A library module cannot embed a local AAR: `:shared` uses `compileOnly` for `tsbridge.aar`, each app uses `implementation`.
 - Bump `versionCode`/`versionName` in the app's `build.gradle.kts` with each build that goes to a device; the version is shown on the device list.

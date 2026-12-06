@@ -626,6 +626,33 @@ static OSStatus hotKeyPressed(EventHandlerCallRef next, EventRef event, void *da
 		divider();
 	}
 
+	// A newer version, and what happens with it.
+	NSDictionary *up = st[@"update"];
+	NSString *upVersion = up[@"version"], *upState = up[@"state"];
+	if (upVersion.length > 0) {
+		BOOL byHand = [upState isEqualToString:@"byhand"], installing = [upState isEqualToString:@"installing"], failed = [upState isEqualToString:@"failed"];
+		NSString *sub = installing ? @"Installing. The host starts again by itself."
+		    : byHand ? @"This copy cannot update itself"
+		    : failed ? @"The install failed. The log says why."
+		    : [up[@"auto"] boolValue] ? @"Installs when nobody is connected" : @"Not installed yet";
+		Box *card = box(cPanel2(), nil, 2);
+		card.frame = NSMakeRect(P, y, w, 50);
+		place(card, text([NSString stringWithFormat:@"Version %@ is out", upVersion], sans(12, 500), cFg()), 10, 10, w - 100);
+		place(card, text(sub, sans(11, 400), cMuted()), 10, 27, w - 96);
+		if (!installing) {
+			NSString *page = up[@"url"];
+			Box *go = capsButton(byHand ? @"Get it" : @"Install", 10, cFg(), nil, cPanel(), ^{
+				if (byHand) { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:page]]; [me closePanel]; }
+				else { act(@"update", @""); [me soon]; }
+			});
+			[go setFrameOrigin:NSMakePoint(w - 10 - go.frame.size.width, 14)];
+			[card addSubview:go];
+		}
+		[root addSubview:card];
+		y += 50;
+		divider();
+	}
+
 	// Who is connected, each with its own END.
 	NSArray<NSDictionary *> *peers = st[@"peers"];
 	section(@"01 — Connected");
@@ -692,6 +719,7 @@ static OSStatus hotKeyPressed(EventHandlerCallRef next, EventRef event, void *da
 	toggle(@"Send sound", nil, [st[@"sound"] boolValue], @"sound");
 	toggle(@"Keep awake", @"Display stays on while host runs", [st[@"awake"] boolValue], @"awake");
 	toggle(@"Pause for 1 hour", left > 0 ? @"Refusing new connections" : @"Refuses new connections", left > 0, @"pause");
+	toggle(@"Update by itself", @"When nobody is connected", [st[@"update"][@"auto"] boolValue], @"updates");
 	y -= 12;
 	divider();
 	item(@"Settings…", @"⌘,", cFg(), ^{ [me closePanel]; [me openSetup]; });

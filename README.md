@@ -54,8 +54,8 @@ Tailscale is built into both apps. Signing in to your tailnet is the only
 setup, and it is also the whole access model: the host answers only devices
 that belong to the same Tailscale user.
 
-Download the Mac host at **[unafk.app](https://unafk.app)**, or build everything
-from this repository.
+Get the host and the apps at **[unafk.app](https://unafk.app)**, or build
+everything from this repository. See [Install](#install).
 
 > **Status: working proof of concept.** The host runs on macOS and on Linux
 > with Hyprland; the Linux host is newer and has no interface of its own. Much
@@ -79,6 +79,41 @@ Not affiliated with Meta or Tailscale.
 - On the Mac, shows that someone is connected: an orange frame around the
   screen, the device's name, and an **End** button. Ctrl+Option+Esc ends every
   session.
+
+## Install
+
+**Mac host.** Download the installer from [unafk.app](https://unafk.app) or the
+[latest release](https://github.com/karvidsson/unafk/releases/latest), open
+it, and drag **unafk host** to Applications. It runs on Apple silicon and
+Intel Macs with macOS 13 or later.
+
+**Linux host (Hyprland).**
+
+```bash
+curl -fsSL https://unafk.app/install | sh
+```
+
+This puts the latest release in `~/.local/bin/unafk-host` and starts it as a
+systemd user service. It needs no root. The script is
+[`scripts/install-linux.sh`](scripts/install-linux.sh).
+
+**Apps.** The phone and Meta Quest headset APKs are on the same release page.
+
+### Updates
+
+The host looks for a new release every few hours and installs it when nobody
+is connected, then starts again by itself. On the Mac, **Update by itself** in
+the menu turns that off, and the menu then only says that a new version is
+out. On Linux, set `"updates": false` in `~/.config/unafk/host.json`.
+
+A host installs only what the project's release key has signed: each release
+carries a signed list of its host builds with their SHA-256, and the key's
+public half is built into the host (`host/update.go`). A Mac host also
+refuses a build that is signed by a different identity than the copy that is
+running, because macOS would withdraw Screen Recording and Accessibility and
+leave you with a host you cannot reach; it then asks you to install the new
+version yourself. A host you built yourself with an ad hoc signature never
+updates itself.
 
 ## Layout
 
@@ -132,8 +167,8 @@ login. After that it stays in the menu bar. It logs to
 
 The Linux host runs as the systemd user service `unafk-host` whenever you are
 logged in to Hyprland. Its logs: `journalctl --user -u unafk-host`. The
-macOS host cannot be cross-built from Linux, and the Linux host is built only
-on Linux.
+macOS host cannot be cross-built from Linux. The Linux host has no C in it and
+builds from either (`scripts/build-host-linux.sh`).
 
 `./scripts/publish-app.sh` offers the built apps through the host on the same
 computer; each app's **Update app** button then installs them without a cable.
@@ -211,16 +246,18 @@ Older hosts ignore fields they do not know, and clients check what came back.
 
 ## Known gaps
 
-- The download is the macOS host, for Apple silicon. The Linux host is for
-  Hyprland only and is built from source (`scripts/install-host-linux.sh`).
-  There is no Windows host.
-- The macOS download is not signed with an Apple Developer ID, so macOS asks
-  you to allow it by hand the first time.
+- There is no Windows host.
+- The macOS download is not yet signed with an Apple Developer ID, so macOS
+  asks you to allow it by hand the first time. When a release switches to a
+  Developer ID, Mac hosts will ask to be updated by hand once (see
+  [Updates](#updates)).
+- The Intel build of the Mac host has been run only under Rosetta, and the
+  Linux host's self-update has been run only in a container.
 - The Linux host works only under Hyprland and has no interface: no menu, no
   frame around the screen and no way to end a session from the computer
   except stopping the service. It captures physical monitors through KMS;
   virtual screens need `wf-recorder` and are streamed without the pointer.
-- There are no automated tests.
+- The only automated tests are the host updater's (`cd host && go test .`).
 - On the Mac, virtual screens use `CGVirtualDisplay`, a macOS class Apple does not
   document. It may stop working in a future macOS release. Virtual screens
   disappear when the host quits.

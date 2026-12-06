@@ -489,6 +489,10 @@ func listen(addr string, ownerID int64) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		fmt.Println(version)
+		return
+	}
 	if p := logPath(); p != "" {
 		os.MkdirAll(filepath.Dir(p), 0o700)
 		if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
@@ -504,6 +508,7 @@ func main() {
 	keepAwake(on)
 
 	go watchTailscale()
+	go watchUpdates()
 	go func() {
 		var (
 			ip      string

@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "assets": {
+    "darwin-universal": {
+      "url": "https://github.com/karvidsson/unafk/releases/download/v0.2.0/unafk-host-macos-0.2.0.zip",
+      "sha256": "57b8fdab273143782d847814806f61b4b6725fc04dd0a006509a1d48e7bea8d8",
+      "size": 5745093
+    },
+    "linux-amd64": {
+      "url": "https://github.com/karvidsson/unafk/releases/download/v0.2.0/unafk-host-linux-amd64.tar.gz",
+      "sha256": "1ba53c5018eb627863b37cae61fc12b0ad5adca8be9053628cc9efeb41ed519b",
+      "size": 2655574
+    },
+    "linux-arm64": {
+      "url": "https://github.com/karvidsson/unafk/releases/download/v0.2.0/unafk-host-linux-arm64.tar.gz",
+      "sha256": "b9d3c5615bc21e5915dddf4dddea716ce07b8cbbb7f46bdd52bf3fabaaf0ea2b",
+      "size": 2404318
+    }
+  }
+}

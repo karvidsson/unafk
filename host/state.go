@@ -14,15 +14,16 @@ import (
 	"time"
 )
 
-// version is shown in the menu and in setup. Keep it in step with the
-// Info.plist written by scripts/build-host.sh.
-const version = "0.1.0"
+// version is shown in the menu and in setup, and decides whether a release is
+// newer than this build. scripts/build-host.sh reads it for the Info.plist.
+const version = "0.2.0"
 
 // What the person at this Mac has chosen, kept across restarts.
 type settings struct {
 	Sound     bool `json:"sound"`     // send what the Mac plays
 	Awake     bool `json:"awake"`     // keep the display on while the host runs
 	SetupDone bool `json:"setupDone"` // first-run setup was finished
+	Updates   bool `json:"updates"`   // install new versions without being asked
 }
 
 // A peer is one device that is connected: it has at least one picture open.
@@ -48,7 +49,7 @@ const (
 
 var (
 	stMu        sync.Mutex
-	cfg         = settings{Sound: true, Awake: true}
+	cfg         = settings{Sound: true, Awake: true, Updates: true}
 	peers       = map[string]*peer{}
 	ended       = map[string]time.Time{}
 	nextConn    int
@@ -224,10 +225,12 @@ func uiState() []byte {
 		PausedMin int         `json:"pausedMin"`
 		Peers     []peerState `json:"peers"`
 		Displays  []display   `json:"displays"`
+		Update    updateState `json:"update"`
 	}{Name: hostName(), Version: version, Screen: canSeeScreen(), Control: canControl(), Peers: []peerState{}, Displays: displays()}
 	stMu.Lock()
 	st.IP, st.Tailscale = tsIP, tsUp
 	st.Sound, st.Awake, st.SetupDone = cfg.Sound, cfg.Awake, cfg.SetupDone
+	auto := cfg.Updates
 	if left := time.Until(pausedUntil); left > 0 {
 		st.PausedMin = int(left.Minutes()) + 1
 	}
@@ -241,6 +244,7 @@ func uiState() []byte {
 		})
 	}
 	stMu.Unlock()
+	st.Update = uiUpdate(auto)
 	sort.Slice(st.Peers, func(i, j int) bool { return st.Peers[i].Secs > st.Peers[j].Secs })
 	out, _ := json.Marshal(st)
 	return out
@@ -268,6 +272,17 @@ func act(name, arg string) {
 		}
 		stMu.Unlock()
 		log.Printf("pause: %s", arg)
+	case "updates":
+		stMu.Lock()
+		cfg.Updates = arg == "1"
+		saveSettings()
+		stMu.Unlock()
+	case "update":
+		// Asked for at this computer: look now, and install whatever is there.
+		select {
+		case updKick <- true:
+		default:
+		}
 	case "setupDone":
 		stMu.Lock()
 		cfg.SetupDone = true
