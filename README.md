@@ -251,6 +251,9 @@ Older hosts ignore fields they do not know, and clients check what came back.
   notarised. Hosts from 0.2.0 or earlier, and hosts you built yourself, do not
   update to it by themselves: install it by hand once, and give it Screen
   Recording and Accessibility again (see [Updates](#updates)).
+  The old host's entries in those two lists do nothing for the new one and
+  have to go first: `tccutil reset ScreenCapture dev.questremote.host` and
+  `tccutil reset Accessibility dev.questremote.host`, or the minus button.
 - The Intel build of the Mac host has been run only under Rosetta, and the
   Linux host's self-update has been run only in a container.
 - The Linux host works only under Hyprland and has no interface: no menu, no

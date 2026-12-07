@@ -16,7 +16,7 @@ import (
 
 // version is shown in the menu and in setup, and decides whether a release is
 // newer than this build. scripts/build-host.sh reads it for the Info.plist.
-const version = "0.2.1"
+const version = "0.2.2"
 
 // What the person at this Mac has chosen, kept across restarts.
 type settings struct {

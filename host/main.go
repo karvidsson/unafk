@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,7 +50,12 @@ func tailscale(args ...string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, cli, args...).Output()
+	cmd := exec.CommandContext(ctx, cli, args...)
+	// Tailscale's Mac binary is the app and the command line tool in one. It
+	// guesses which from the environment, and guesses "app" when the host was
+	// opened from Finder, so say it outright.
+	cmd.Env = append(os.Environ(), "TAILSCALE_BE_CLI=1")
+	return cmd.Output()
 }
 
 // self returns this machine's tailnet address and the id of the user it
@@ -66,7 +72,8 @@ func self() (ip string, userID int64, err error) {
 		}
 	}
 	if err := json.Unmarshal(out, &st); err != nil {
-		return "", 0, err
+		line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		return "", 0, fmt.Errorf("tailscale status: %q", line)
 	}
 	if len(st.Self.TailscaleIPs) == 0 {
 		return "", 0, errors.New("tailscale has no address yet")

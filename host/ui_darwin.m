@@ -395,9 +395,9 @@ static OSStatus hotKeyPressed(EventHandlerCallRef next, EventRef event, void *da
 - (NSArray<NSDictionary *> *)problems {
 	NSMutableArray *p = [NSMutableArray new];
 	if (![self.st[@"screen"] boolValue])
-		[p addObject:@{ @"title" : @"Screen Recording is off", @"body" : @"Your devices get a test pattern instead of this Mac's screen.", @"fix" : @"Open Screen Recording settings", @"pane" : @"Privacy_ScreenCapture", @"hint" : @"Turn on “unafk host”. This menu updates by itself." }];
+		[p addObject:@{ @"title" : @"Screen Recording is off", @"body" : @"Your devices get a test pattern instead of this Mac's screen.", @"fix" : @"Open Screen Recording settings", @"pane" : @"Privacy_ScreenCapture", @"hint" : @"Turn on “unafk-host”. This menu updates by itself." }];
 	if (![self.st[@"control"] boolValue])
-		[p addObject:@{ @"title" : @"Accessibility is off", @"body" : @"The picture reaches your devices, but their mouse and keyboard do nothing.", @"fix" : @"Open Accessibility settings", @"pane" : @"Privacy_Accessibility", @"hint" : @"Turn on “unafk host”. This menu updates by itself." }];
+		[p addObject:@{ @"title" : @"Accessibility is off", @"body" : @"The picture reaches your devices, but their mouse and keyboard do nothing.", @"fix" : @"Open Accessibility settings", @"pane" : @"Privacy_Accessibility", @"hint" : @"Turn on “unafk-host”. This menu updates by itself." }];
 	if (![self.st[@"tailscale"] boolValue])
 		[p addObject:@{ @"title" : @"Tailscale is not connected", @"body" : @"Your devices cannot reach this Mac until it is.", @"fix" : @"Open Tailscale", @"pane" : @"", @"hint" : @"Connect Tailscale. This menu updates by itself." }];
 	return p;
