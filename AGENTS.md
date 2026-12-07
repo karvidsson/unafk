@@ -69,7 +69,7 @@ Older hosts ignore fields they do not know. Clients must check what came back (`
 
 - Linux display ids are Hyprland monitor ids plus one, since 0 means the main display. Hyprland has no primary display: "main" is the output at 0,0 unless a viewer picked another. Hyprland 0.55+ is configured in Lua and only takes `hl.dsp.…` dispatchers; `dispatch()` in `displays_linux.go` detects which form works. `hl.dsp.dpms({})` toggles (turns screens off): always pass `action = "on"`.
 
-- The host's bundle id (`dev.questremote.host`) and signing identity keep their old names: the Mac's Screen Recording and Accessibility approvals are tied to them.
+- The released Mac host is `dev.unafk.host`, signed with the project's Developer ID (`.github/workflows/release-mac.yml`). A host built locally with the identity from `make-signing-identity.sh` is `dev.questremote.host`. Keep both as they are: the Mac's Screen Recording and Accessibility approvals, and whether a host will update itself, are tied to the id and the signer.
 - The host runs AppKit on the main thread (`runUI`); the server runs in goroutines. The interface polls `goState` once a second and never holds Go state.
 - The session frame and tag are windows titled `unafk session sign`; `unafk-capture` leaves windows with that title out of the picture. Rename one and the other must follow.
 - Moving the desktop onto a fitted screen is done by mirroring the real screens onto the virtual one (`qrGather`), not by moving windows. Removing the virtual screen ends the mirroring first.

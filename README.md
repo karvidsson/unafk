@@ -247,10 +247,10 @@ Older hosts ignore fields they do not know, and clients check what came back.
 ## Known gaps
 
 - There is no Windows host.
-- The macOS download is not yet signed with an Apple Developer ID, so macOS
-  asks you to allow it by hand the first time. When a release switches to a
-  Developer ID, Mac hosts will ask to be updated by hand once (see
-  [Updates](#updates)).
+- From 0.2.1 the macOS download is signed with an Apple Developer ID and
+  notarised. Hosts from 0.2.0 or earlier, and hosts you built yourself, do not
+  update to it by themselves: install it by hand once, and give it Screen
+  Recording and Accessibility again (see [Updates](#updates)).
 - The Intel build of the Mac host has been run only under Rosetta, and the
   Linux host's self-update has been run only in a container.
 - The Linux host works only under Hyprland and has no interface: no menu, no

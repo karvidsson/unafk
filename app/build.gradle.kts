@@ -11,8 +11,8 @@ android {
         applicationId = "dev.unafk.quest"
         minSdk = 34 // Horizon OS on Quest 3/3S; required by Meta Spatial SDK
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.2.0"
+        versionCode = 14
+        versionName = "0.2.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {

@@ -13,8 +13,8 @@ android {
         applicationId = "dev.unafk.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.2.0"
+        versionCode = 14
+        versionName = "0.2.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {

@@ -18,7 +18,8 @@
 # build signed like it is.
 #
 # UNAFK_MAC_DIR=<folder> takes the Mac host's .dmg and .zip from there instead
-# of building them, for a build signed and notarised on another machine.
+# of building them, for the build signed and notarised by
+# .github/workflows/release-mac.yml.
 # Nothing is uploaded: publishing is a separate step.
 set -euo pipefail
 cd "$(dirname "$0")/.."

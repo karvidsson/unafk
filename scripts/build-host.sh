@@ -14,6 +14,11 @@ cd "$(dirname "$0")/.."
 APP=build/unafk-host.app
 VERSION=$(sed -n 's/^const version = "\(.*\)"$/\1/p' host/state.go)
 [ -n "$VERSION" ] || { echo "no version in host/state.go" >&2; exit 1; }
+# Released builds, signed with the Developer ID, are dev.unafk.host. Builds
+# signed with the local identity keep the id they always had, so the approvals
+# given to them on the Macs they were built on stay.
+BUNDLE_ID=dev.questremote.host
+[ -n "${UNAFK_SIGN_IDENTITY:-}" ] && BUNDLE_ID=dev.unafk.host
 export MACOSX_DEPLOYMENT_TARGET=13.0
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/fonts" build/host-arch
@@ -34,7 +39,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>dev.questremote.host</string>
+    <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleName</key><string>unafk host</string>
     <key>CFBundleDisplayName</key><string>unafk host</string>
     <key>CFBundleExecutable</key><string>unafk-host</string>
