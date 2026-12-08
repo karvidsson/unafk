@@ -124,6 +124,7 @@ updates itself.
 | `android/` | The phone app. Kotlin, plain Android views. |
 | `app/` | The Meta Quest headset app. Kotlin: 2D windows that Horizon OS places, and an immersive workspace built on Meta Spatial SDK. |
 | `shared/` | Code both apps use: Tailscale sign-in, the device list, the stream, sound and self-update. |
+| `apple/` | A Mac client in Swift, used mainly as a testbench for the hosts: it streams with or without a window and logs timings. |
 | `tsbridge/` | Go library that runs a Tailscale node inside the apps (`tsnet`). Built into `app/libs/tsbridge.aar` with gomobile. |
 | `scripts/` | Build scripts. |
 

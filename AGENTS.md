@@ -17,8 +17,9 @@ on Linux with Hyprland. Working proof of concept. For contributors, see
 | `app/` | The headset app (Meta Quest). Kotlin. 2D windows (`StreamActivity`) and an immersive workspace on Meta Spatial SDK (`WorkspaceActivity`). |
 | `android/` | The phone app. Kotlin, plain Android views. For a phone with a monitor, keyboard and mouse attached. |
 | `shared/` | Android library both apps use: Tailscale sign-in and device list (`DevicesActivity`), the stream (`ScreenStream`), sound (`HostAudio`), self-update (`Updater`). |
+| `apple/` | Swift package. `UnafkKit`: connection, H.264 decoding, sound and measurements, with no AppKit in it so an iPhone app can use it. `unafk-mac`: the Mac client, which is also the testbench for the hosts (see below). Needs the Tailscale app on the Mac; it does not embed Tailscale. |
 | `tsbridge/` | Go library that runs a Tailscale node inside the apps (`tsnet`), built with gomobile into `app/libs/tsbridge.aar`. |
-| `scripts/` | `build-host.sh` (Mac host, universal), `package-host-mac.sh` (installer .dmg and update .zip, notarised when a Developer ID and notary login are there), `build-host-linux.sh` (release tarballs, cross-built), `install-linux.sh` (what `unafk.app/install` serves), `install-host-linux.sh` (build and run from source), `build-bridge.sh`, `publish-app.sh`, `make-signing-identity.sh`, `release.sh` (everything a release offers, into `build/release/`). |
+| `scripts/` | `build-host.sh` (Mac host, universal), `build-mac-client.sh`, `sign-mac-client.sh` (Developer ID and notarisation, for handing the client to another Mac), `package-host-mac.sh` (installer .dmg and update .zip, notarised when a Developer ID and notary login are there), `build-host-linux.sh` (release tarballs, cross-built), `install-linux.sh` (what `unafk.app/install` serves), `install-host-linux.sh` (build and run from source), `build-bridge.sh`, `publish-app.sh`, `make-signing-identity.sh`, `release.sh` (everything a release offers, into `build/release/`). |
 | `host/installer/` | The Mac app icon and the installer window: `render.py` draws them, the results are committed. |
 | `host/updatelist/` | Writes and signs `host-update.json`, the list running hosts update from. |
 
@@ -29,6 +30,7 @@ on Linux with Hyprland. Working proof of concept. For contributors, see
 scripts/build-bridge.sh                      # once, and after changing tsbridge/
 ./gradlew :app:assembleDebug :android:assembleDebug
 scripts/build-host.sh                        # macOS only → build/unafk-host.app
+scripts/build-mac-client.sh                  # macOS only → build/unafk.app (Swift command line tools are enough)
 scripts/install-host-linux.sh                # Linux only → ~/.local/bin/unafk-host + user service
 scripts/publish-app.sh                       # offers both APKs through the host on this computer
 ```
@@ -51,6 +53,79 @@ There are no automated tests. Before calling a change done:
 - Apps: `./gradlew :app:assembleDebug :android:assembleDebug`.
 - Anything that changes behaviour: try it by hand, and say what you tried and on which device and host. If it was only compiled, say so.
 
+## Testbench
+
+`build/unafk.app` is a client with a window, and its binary is a bench with
+none. Use it to check a host change without a headset or a phone.
+
+```
+B=build/unafk.app/Contents/MacOS/unafk-mac
+$B hosts                                  # this user's computers, and which run the host
+$B displays <host>
+$B bench <host> --seconds 10              # stream, print one JSON line per event
+$B bench <host> --probe 20 --quiet        # also time input to picture; prints only the summaries
+```
+
+`<host>` is a Tailscale address or name; `127.0.0.1` is the host on the same
+Mac. Every session, from the app or the bench, also writes its lines to
+`~/Library/Logs/unafk-client/`. Times are milliseconds on the client's clock.
+
+- `connected.ms`: opening the connection, about one network round trip.
+- `header.ms`: until the host answered, which includes starting its capture.
+- `first_frame.ms`: until the first picture was decoded.
+- `stats` (every second) and `summary`: `fps`, `kbps`, and per frame
+  `gap_ms` (time between frames arriving; its spread is the jitter),
+  `wait_ms` (how long a complete frame waited before it could be decoded),
+  `decode_ms`, and in the app `show_ms` (decoded to on screen) and `skipped`.
+- `probe`: the bench moves the host's pointer and times until the picture
+  changes there. `arrived_ms` is input sent to that frame's last byte
+  arriving; `decoded_ms` adds the client's framing wait and decoding. It needs
+  the pointer in the picture and really moves the pointer on the host.
+
+`wait_ms` exists because the stream is Annex B: a frame is only known to be
+complete when the next start code arrives. A host should therefore end every
+frame with an access unit delimiter (`00 00 00 01 09 F0`), as `unafk-capture`
+does; without it each frame is shown one frame late, and on a still screen
+much later. A `wait_ms` near zero means the host does this.
+
+`$B selftest` checks the client's own parsing without a host. There is no
+XCTest in the command line tools, so that is where such checks go.
+
+### Controlling a computer from the command line
+
+The same binary can look at a screen and use its mouse and keyboard, for
+scripts and for coding agents. It needs the host on that computer and the
+same Tailscale user, like any viewer, and the host shows its session frame
+while it runs.
+
+```
+$B do <host> 'shot /tmp/a.png'                       # look first
+$B do <host> 'click 640 400' 'type hello' 'key enter' 'wait 500' 'shot /tmp/b.png'
+$B drive <host> < steps.txt                          # one step per line, # for comments
+```
+
+Steps: `shot PATH`, `move X Y`, `click X Y [right|middle] [double]`,
+`drag X1 Y1 X2 Y2`, `scroll DX DY`, `type TEXT`, `key COMBO` (`enter`,
+`cmd+space`, `ctrl+alt+t`), `wait MS`. Positions are pixels in the picture a
+`shot` gives (1080 high unless `--height` says otherwise), or 0–1 with a
+decimal point. Each step prints one JSON line with `"ok"`; `do` stops at the
+first step that fails and exits 1.
+
+- A host serves one viewer per screen. A second `do`, the app, or a phone
+  opening the same screen ends the first one's session.
+- Every `do` is a new session, which takes a second or so to start. Put the
+  steps that belong together in one call, and end with a `shot` to see the
+  result.
+- `key` uses key positions, so the computer's keyboard layout decides the
+  character; `type` sends the text itself.
+- `shot` shows what the screen looked like a moment after the step before
+  it. After something slow, add a `wait`.
+- A `shot` holds whatever is on that screen, which can be a password or a
+  key in an open window. Keep shots out of the repository and out of
+  messages, and delete them when done.
+- Opening or closing a window can bring another one to the front. Look
+  again before the next click instead of reusing old positions.
+
 ## Host protocol (TCP 47800, tailnet only)
 
 The first JSON line of a connection decides what it is.
@@ -70,6 +145,7 @@ Older hosts ignore fields they do not know. Clients must check what came back (`
 - Linux display ids are Hyprland monitor ids plus one, since 0 means the main display. Hyprland has no primary display: "main" is the output at 0,0 unless a viewer picked another. Hyprland 0.55+ is configured in Lua and only takes `hl.dsp.…` dispatchers; `dispatch()` in `displays_linux.go` detects which form works. `hl.dsp.dpms({})` toggles (turns screens off): always pass `action = "on"`.
 
 - The released Mac host is `dev.unafk.host`, signed with the project's Developer ID (`.github/workflows/release-mac.yml`). A host built locally with the identity from `make-signing-identity.sh` is `dev.questremote.host`. Keep both as they are: the Mac's Screen Recording and Accessibility approvals, and whether a host will update itself, are tied to the id and the signer.
+- On a Mac, the host and the client ask the Tailscale app directly over its local API (`host/tailscale_darwin.go`, `Tailnet.swift`) and only fall back to its command line tool. The tool is the app's own binary: it can start as a second copy of the app when run from Finder, or hang, and the host does not listen until Tailscale has answered.
 - The host runs AppKit on the main thread (`runUI`); the server runs in goroutines. The interface polls `goState` once a second and never holds Go state.
 - The session frame and tag are windows titled `unafk session sign`; `unafk-capture` leaves windows with that title out of the picture. Rename one and the other must follow.
 - Moving the desktop onto a fitted screen is done by mirroring the real screens onto the virtual one (`qrGather`), not by moving windows. Removing the virtual screen ends the mirroring first.
