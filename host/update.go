@@ -34,9 +34,12 @@ import (
 )
 
 const (
-	updateFeed     = "https://github.com/karvidsson/unafk/releases/latest/download/host-update.json"
-	updateDownload = "https://github.com/karvidsson/unafk/releases/download/"
-	releasesPage   = "https://github.com/karvidsson/unafk/releases/latest"
+	updateFeed     = "https://github.com/unafk/unafk/releases/latest/download/host-update.json"
+	updateDownload = "https://github.com/unafk/unafk/releases/download/"
+	// Where the project lived up to 0.2.2. GitHub redirects it, and release
+	// lists keep naming it until hosts that know only this address are gone.
+	updateDownloadOld = "https://github.com/karvidsson/unafk/releases/download/"
+	releasesPage      = "https://github.com/unafk/unafk/releases/latest"
 	// The public half of the release key (scripts/sign-update.sh has the other).
 	updateKey = "AIHw/uvuFXfdboJUhGU5XCX/Fgp+/ksED7Px4b3KJWo="
 
@@ -91,7 +94,7 @@ func updateFeedURL() string {
 // downloadAllowed reports whether an update may be fetched from url: only the
 // project's release files, or, when a test feed is set, files next to it.
 func downloadAllowed(url string) bool {
-	if strings.HasPrefix(url, updateDownload) {
+	if strings.HasPrefix(url, updateDownload) || strings.HasPrefix(url, updateDownloadOld) {
 		return true
 	}
 	if feed := os.Getenv("UNAFK_UPDATE_URL"); feed != "" {

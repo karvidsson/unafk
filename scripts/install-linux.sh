@@ -13,7 +13,7 @@
 #   rm ~/.local/bin/unafk-host ~/.config/systemd/user/unafk-host.service
 set -eu
 
-RELEASE="https://github.com/karvidsson/unafk/releases/latest/download"
+RELEASE="https://github.com/unafk/unafk/releases/latest/download"
 BIN="$HOME/.local/bin/unafk-host"
 UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/unafk-host.service"
 

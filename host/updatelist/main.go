@@ -38,7 +38,7 @@ func main() {
 	version := flag.String("version", "", "the release, for example 0.2.0")
 	dir := flag.String("dir", "", "folder with the release files; the list is written there")
 	keyPath := flag.String("key", "", "the release key (PEM)")
-	base := flag.String("base", "https://github.com/karvidsson/unafk/releases/download/", "where release files are downloaded from")
+	base := flag.String("base", "https://github.com/karvidsson/unafk/releases/download/", "where release files are downloaded from; the project's old address, which hosts up to 0.2.2 insist on and GitHub redirects")
 	flag.Parse()
 	if *version == "" || *dir == "" || *keyPath == "" {
 		flag.Usage()

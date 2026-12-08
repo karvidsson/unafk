@@ -39,10 +39,12 @@ func TestVerifyList(t *testing.T) {
 }
 
 func TestDownloadAllowed(t *testing.T) {
-	if !downloadAllowed("https://github.com/karvidsson/unafk/releases/download/v0.2.0/x.zip") {
-		t.Error("the project's own release file was refused")
+	for _, u := range []string{"https://github.com/unafk/unafk/releases/download/v0.2.3/x.zip", "https://github.com/karvidsson/unafk/releases/download/v0.2.0/x.zip"} {
+		if !downloadAllowed(u) {
+			t.Errorf("the project's own release file %s was refused", u)
+		}
 	}
-	for _, u := range []string{"https://example.com/x.zip", "http://github.com/karvidsson/unafk/releases/download/x", "https://github.com/someone/else/releases/download/x"} {
+	for _, u := range []string{"https://example.com/x.zip", "http://github.com/unafk/unafk/releases/download/x", "https://github.com/unafk/other/releases/download/x", "https://github.com/someone/else/releases/download/x"} {
 		if downloadAllowed(u) {
 			t.Errorf("%s was allowed", u)
 		}
