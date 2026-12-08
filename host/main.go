@@ -23,6 +23,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,20 @@ func firstExisting(paths []string) (string, error) {
 }
 
 func tailscale(args ...string) ([]byte, error) {
+	// Ask the Tailscale app directly where that is possible; the command
+	// line tool is the fallback.
+	var path string
+	switch {
+	case len(args) == 2 && args[0] == "status":
+		path = "status"
+	case len(args) == 3 && args[0] == "whois":
+		path = "whois?addr=" + url.QueryEscape(args[2])
+	}
+	if path != "" {
+		if out, err := localAPI(path); err == nil {
+			return out, nil
+		}
+	}
 	cli, err := firstExisting(tailscaleCLIs)
 	if err != nil {
 		return nil, err

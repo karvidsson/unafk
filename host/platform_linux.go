@@ -203,3 +203,7 @@ func holdAwake() func() {
 		})
 	}
 }
+
+// localAPI is only used on macOS, where the command line tool is part of the
+// app and can hang; here the tool is asked.
+func localAPI(string) ([]byte, error) { return nil, errors.New("not used on Linux") }

@@ -76,6 +76,12 @@ static void encoded(void *ctx, void *src, OSStatus st, VTEncodeInfoFlags flags, 
 		[out appendBytes:p + off length:len];
 		off += len;
 	}
+	// An Annex B picture has no length: a viewer only knows it is complete
+	// when the next start code arrives, which on a still screen can be a
+	// tenth of a second later. An access unit delimiter after every picture
+	// gives it that start code at once.
+	static const uint8_t delimiter[6] = {0, 0, 0, 1, 0x09, 0xF0};
+	[out appendBytes:delimiter length:6];
 	atomic_fetch_add(&pending, 1);
 	dispatch_async(outQ, ^{
 		writeAll(out.bytes, out.length);
