@@ -2,7 +2,9 @@ import AppKit
 import SwiftUI
 import UnafkKit
 
-let appVersion = "0.2.0"
+/// The release this build belongs to, from the app bundle; "dev" when the
+/// binary runs outside one.
+let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = AppModel()

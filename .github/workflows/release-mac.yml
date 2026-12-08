@@ -1,6 +1,7 @@
-# Build the Mac host for a release, sign it with the Developer ID and have
-# Apple notarise it, so the installer opens on any Mac without a warning. The
-# installer and the update zip are kept as the run's artifact.
+# Build the Mac host and the Mac client for a release, sign them with the
+# Developer ID and have Apple notarise them, so they open on any Mac without a
+# warning. The host's installer and update zip and the client's zip are kept
+# as the run's artifact.
 #
 #   gh workflow run release-mac.yml -f tag=v0.2.0
 #   gh run download <run> -n unafk-host-mac-0.2.0 -D build/mac
@@ -85,10 +86,16 @@ jobs:
           scripts/build-host.sh
           scripts/package-host-mac.sh build/release
           spctl -a -vv -t exec build/unafk-host.app
-          (cd build/release && shasum -a 256 unafk-host-*)
+          scripts/build-mac-client.sh
+          scripts/sign-mac-client.sh build/unafk.app --out build/release
+          ls build/release/unafk-mac-*.zip
+          xcrun stapler validate build/unafk.app
+          (cd build/release && shasum -a 256 unafk-host-* unafk-mac-*)
 
       - uses: actions/upload-artifact@v4
         with:
           name: unafk-host-mac-${{ env.VERSION }}
-          path: build/release/unafk-host-*
+          path: |
+            build/release/unafk-host-*
+            build/release/unafk-mac-*
           if-no-files-found: error

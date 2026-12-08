@@ -2,6 +2,7 @@
 # Build everything a release offers into build/release/:
 #   unafk-host-<version>.dmg            the Mac host's installer
 #   unafk-host-macos-<version>.zip      the Mac host, for hosts updating themselves
+#   unafk-mac-<version>.zip             the Mac client
 #   unafk-host-linux-<arch>.tar.gz      the Linux host (amd64, arm64)
 #   unafk-android-<version>.apk         the phone app
 #   unafk-quest-<version>.apk           the Meta Quest headset app
@@ -50,10 +51,17 @@ for apk in "$OUT"/*.apk; do
 done
 
 if [ -n "${UNAFK_MAC_DIR:-}" ]; then
-    cp "$UNAFK_MAC_DIR/unafk-host-$VERSION.dmg" "$UNAFK_MAC_DIR/unafk-host-macos-$VERSION.zip" "$OUT/"
+    cp "$UNAFK_MAC_DIR/unafk-host-$VERSION.dmg" "$UNAFK_MAC_DIR/unafk-host-macos-$VERSION.zip" \
+        "$UNAFK_MAC_DIR/unafk-mac-$VERSION.zip" "$OUT/"
 else
     scripts/build-host.sh
     scripts/package-host-mac.sh "$OUT"
+    scripts/build-mac-client.sh
+    if [ -n "${UNAFK_SIGN_IDENTITY:-}" ]; then
+        scripts/sign-mac-client.sh build/unafk.app --out "$OUT"
+    else
+        ditto -c -k --keepParent build/unafk.app "$OUT/unafk-mac-$VERSION.zip"
+    fi
 fi
 scripts/build-host-linux.sh "$OUT"
 (cd host && go run ./updatelist -version "$VERSION" -dir "../$OUT" -key "$UNAFK_UPDATE_KEY")

@@ -37,7 +37,7 @@ scripts/publish-app.sh                       # offers both APKs through the host
 
 - APKs: `app/build/outputs/apk/debug/app-debug.apk`, `android/build/outputs/apk/debug/android-debug.apk`.
 - The macOS host builds only on a Mac: it needs cgo, so `GOOS=darwin` cannot be cross-built. It is installed by replacing `/Applications/unafk-host.app` and reopening it. Its log is `~/Library/Logs/unafk-host.log`.
-- The host's version is `const version` in `host/state.go`; the build scripts read it from there. A release is one version for the host and both apps.
+- The host's version is `const version` in `host/state.go`; the build scripts read it from there. A release is one version for the host, the Mac client and both apps. The Mac client is released as `unafk-mac-<version>.zip`, built universal and signed and notarised by the same workflow as the host.
 - Host self-update is `host/update.go` (shared: signed list, download, checks) with `update_darwin.go` (swap the app bundle, only for a build that satisfies the running copy's designated requirement) and `update_linux.go` (replace the binary and exec it). `UNAFK_UPDATE_URL` points a host at another feed for testing; the list must still be signed by the release key. Never change `updateKey` or the Mac signing identity casually: hosts in the field stop updating themselves.
 - Published APKs live in `~/Library/Application Support/unafk/` on a Mac and `~/.local/share/unafk/` on Linux (`unafk-quest.apk`, `unafk-android.apk`). Each app's **Update app** button fetches from any reachable host.
 - A library module cannot embed a local AAR: `:shared` uses `compileOnly` for `tsbridge.aar`, each app uses `implementation`.
