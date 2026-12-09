@@ -47,6 +47,23 @@ final class AppModel: ObservableObject {
     @Published var rows = [(String, String, Bool)]()
     @Published var gaps = [Double](repeating: 0, count: 24)
     private var sessionHost = ""
+
+    /// What assistants on this Mac may do through the app; off at every start.
+    @Published var assistantAccess = AssistantAccess.off { didSet { assistant.apply(assistantAccess) } }
+    /// The last thing an assistant did, or what setting one up said.
+    @Published var assistantNote = ""
+    private lazy var assistant = AssistantServer(model: self)
+    private let frameLock = NSLock()
+    private var frame: CVPixelBuffer?
+
+    /// The newest decoded picture, for an assistant's screenshot.
+    func latestFrame() -> CVPixelBuffer? {
+        frameLock.lock()
+        defer { frameLock.unlock() }
+        return frame
+    }
+
+    func stopAssistant() { assistant.stop() }
     private var probeRow: (String, String, Bool)?
 
     var sessionName: String { computers.first { $0.address == sessionHost }?.name ?? sessionHost }
@@ -69,7 +86,7 @@ final class AppModel: ObservableObject {
     @Published var logURL: URL?
 
     let video = VideoView(frame: .zero)
-    private var session: StreamSession?
+    private(set) var session: StreamSession?
     private var audio: HostAudio?
     private var header = ""
     private var retries = 0
@@ -136,7 +153,13 @@ final class AppModel: ObservableObject {
                 self.video.window?.makeFirstResponder(self.video)
             }
         }
-        s.onFrame = { [weak self] pb, t in self?.video.show(pb, t) }
+        s.onFrame = { [weak self] pb, t in
+            guard let self else { return }
+            self.frameLock.lock()
+            self.frame = pb
+            self.frameLock.unlock()
+            self.video.show(pb, t)
+        }
         s.metrics.onStats = { [weak self] d in
             let text = AppModel.hudText(d)
             DispatchQueue.main.async {
@@ -195,6 +218,9 @@ final class AppModel: ObservableObject {
         audio = nil
         connected = nil
         live = false
+        frameLock.lock()
+        frame = nil
+        frameLock.unlock()
         probeRow = nil
         rows = []
         gaps = [Double](repeating: 0, count: 24)

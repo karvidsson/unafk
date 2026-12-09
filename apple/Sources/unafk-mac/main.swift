@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        model.stopAssistant() // a link file left by a copy that was killed must not look like access
         let menu = NSMenu()
         let appItem = NSMenuItem()
         menu.addItem(appItem)
@@ -57,7 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidExitFullScreen(_ n: Notification) { model.fullScreen = false }
     func windowDidResignKey(_ n: Notification) { model.video.releaseKeys() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ n: Notification) { model.disconnect() }
+    func applicationWillTerminate(_ n: Notification) {
+        model.stopAssistant()
+        model.disconnect()
+    }
 }
 
 // Launch Services adds arguments of its own (-psn…, -NS…); only a plain word

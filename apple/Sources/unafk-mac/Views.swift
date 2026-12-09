@@ -137,12 +137,19 @@ struct ComputerList: View {
                     Button("Open") { m.connect(m.address) }.buttonStyle(Outline())
                 }
             }
-            HStack(spacing: 8) {
-                Circle().fill(m.tailscaleProblem == nil ? Ink.ok : Ink.warn).frame(width: 7, height: 7)
-                Fact(m.tailscaleProblem == nil ? "Tailscale connected" : "Tailscale not connected")
-                Spacer()
-                Button { showAddress.toggle() } label: { Fact("Other address", color: Ink.faint) }.buttonStyle(.plain)
-                Fact("v\(appVersion)", color: Ink.faint)
+            if !m.assistantNote.isEmpty { Fact(m.assistantNote, color: Ink.warn) }
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    AssistantButton(m: m)
+                    Spacer()
+                    Button { showAddress.toggle() } label: { Fact("Other address", color: Ink.faint) }.buttonStyle(.plain)
+                }
+                HStack(spacing: 8) {
+                    Circle().fill(m.tailscaleProblem == nil ? Ink.ok : Ink.warn).frame(width: 7, height: 7)
+                    Fact(m.tailscaleProblem == nil ? "Tailscale connected" : "Tailscale not connected")
+                    Spacer()
+                    Fact("v\(appVersion)", color: Ink.faint)
+                }
             }
         }
         .padding(EdgeInsets(top: 26, leading: 24, bottom: 18, trailing: 24))
@@ -305,18 +312,16 @@ final class MenuAction: NSObject {
 
 func popMenu(_ items: [(String, Bool, () -> Void)]) {
     let menu = NSMenu()
-    var keep = [MenuAction]()
     for (title, on, run) in items {
         let a = MenuAction(run)
-        keep.append(a)
         let item = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: "")
         item.target = a
+        item.representedObject = a // the item holds its target weakly; this keeps it alive
         item.state = on ? .on : .off
         menu.addItem(item)
     }
     guard let event = NSApp.currentEvent, let view = NSApp.keyWindow?.contentView else { return }
     NSMenu.popUpContextMenu(menu, with: event, for: view)
-    _ = keep
 }
 
 struct Choice: View {
@@ -339,6 +344,35 @@ struct Choice: View {
             .background(Ink.surface).cornerRadius(8)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.line))
             .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: Assistants
+
+/// The menu for what coding assistants on this Mac may do, and for setting
+/// one up.
+func popAssistantMenu(_ m: AppModel) {
+    var items: [(String, Bool, () -> Void)] = AssistantAccess.allCases.map { a in
+        ("Assistants: " + a.label, m.assistantAccess == a, { m.assistantAccess = a; m.assistantNote = "" })
+    }
+    items.append(("Add unafk to Claude Code", false, { m.addAssistant("claude") }))
+    items.append(("Add unafk to Codex", false, { m.addAssistant("codex") }))
+    items.append(("Copy the setup for another assistant", false, {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(AppModel.assistantConfig, forType: .string)
+        m.assistantNote = "Setup copied."
+    }))
+    popMenu(items)
+}
+
+struct AssistantButton: View {
+    @ObservedObject var m: AppModel
+
+    var body: some View {
+        Button { popAssistantMenu(m) } label: {
+            Fact("Assistants · " + m.assistantAccess.label, color: m.assistantAccess == .off ? Ink.faint : Ink.warn)
         }
         .buttonStyle(.plain)
     }
@@ -390,7 +424,11 @@ struct SessionBar: View {
             Text(m.sessionName).font(.system(size: 14, weight: .semibold)).foregroundColor(Ink.text)
             if !m.displayName.isEmpty { Fact(m.displayName) }
             Spacer()
+            if m.assistantAccess != .off {
+                Fact(m.assistantNote.isEmpty ? (m.assistantAccess == .control ? "Assistants can control" : "Assistants can see") : m.assistantNote, color: Ink.warn)
+            }
             if m.live { Fact(m.liveFacts, color: Ink.ok) }
+            BarButton(symbol: "sparkles", on: m.assistantAccess != .off, help: "Assistants") { popAssistantMenu(m) }
             if m.displays.count > 1, let host = m.connected {
                 BarButton(symbol: "display.2", help: "Screen") {
                     popMenu(m.displays.map { d in (d.label, m.display == d.id, { m.connect(host, display: d.id) }) })

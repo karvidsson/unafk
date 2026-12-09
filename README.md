@@ -101,6 +101,11 @@ systemd user service. It needs no root. The script is
 the same release page, unzip it and open it. It needs the Tailscale app on that
 Mac, signed in to the same account.
 
+The Mac client can also let a coding assistant on that Mac, such as Claude
+Code or Codex, see and use the computer you have on screen, to help you with
+it. It is off until you turn it on under **Assistants** in the app, and you
+choose whether an assistant may only look or also use the mouse and keyboard.
+
 **Apps.** The phone and Meta Quest headset APKs are on the same release page.
 
 ### Updates

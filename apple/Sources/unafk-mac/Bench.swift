@@ -47,6 +47,7 @@ enum Bench {
             guard args.count > 1 else { fail(Drive.usage) }
             Drive.run(args[1], Array(args.dropFirst(2)), stdin: args[0] == "drive")
         case "selftest": SelfTest.run()
+        case "mcp": MCP.run()
         default: fail(usage + "\n\n" + Drive.usage)
         }
     }

@@ -126,6 +126,26 @@ first step that fails and exits 1.
 - Opening or closing a window can bring another one to the front. Look
   again before the next click instead of reusing old positions.
 
+### Assistants in the app (MCP)
+
+A coding assistant on the same Mac can work on the computer the user has on
+screen in the app. `unafk-mac mcp` is an MCP server on standard input and
+output with the tools `status`, `screenshot`, `connect`, `disconnect`,
+`click`, `move`, `drag`, `scroll`, `type` and `key`. It holds no session: each
+call goes to the running app (`Assistant.swift`), which acts on its own
+session, so the user sees what happens and there is still one viewer.
+
+- Access is the user's choice in the app, under **Assistants**: Off, See the
+  screen, or See and control. It is off every time the app starts.
+- While access is on, the app listens on loopback and writes the port and a
+  secret to `~/Library/Application Support/unafk-client/assistant.json`,
+  readable by that user only. `unafk-mac mcp` reads it on every call. Turning
+  access off closes the port and removes the file.
+- Screenshots are JPEGs at most 1280 wide; positions in the other tools are
+  pixels in that picture.
+- The same menu adds the server to Claude Code or Codex with that tool's own
+  `mcp add` command, or copies the setup as JSON.
+
 ## Host protocol (TCP 47800, tailnet only)
 
 The first JSON line of a connection decides what it is.
