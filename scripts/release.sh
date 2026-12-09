@@ -18,9 +18,9 @@
 # is signed with (scripts/build-host.sh): a Mac host only updates itself to a
 # build signed like it is.
 #
-# UNAFK_MAC_DIR=<folder> takes the Mac host's .dmg and .zip from there instead
-# of building them, for the build signed and notarised by
-# .github/workflows/release-mac.yml.
+# .github/workflows/release.yml runs this with the keys from the repository's
+# secrets. UNAFK_MAC_DIR=<folder> takes the Mac host's .dmg and .zip and the
+# Mac client's .zip from there instead of building them.
 # Nothing is uploaded: publishing is a separate step.
 set -euo pipefail
 cd "$(dirname "$0")/.."

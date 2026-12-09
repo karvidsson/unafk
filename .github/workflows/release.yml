@@ -1,0 +1,160 @@
+# Build a whole release: the Mac host and the Mac client (signed with the
+# Developer ID and notarised by Apple), both Android apps, the Linux host and
+# the signed list hosts update from. scripts/release.sh does the building;
+# this gives it the keys.
+#
+#   gh workflow run release.yml -f tag=v0.2.0                    # dry-run: files kept as the run's artifact
+#   gh workflow run release.yml -f tag=v0.2.0 -f mode=publish    # also uploaded to a draft release v0.2.0
+#
+# Nothing is public until the draft release is published by hand. Hosts and
+# apps only see a published release.
+#
+# It needs these repository secrets:
+#   MACOS_CERTIFICATE            the Developer ID Application certificate and key (.p12, base64)
+#   MACOS_CERTIFICATE_PASSWORD   that file's password
+#   APPLE_ID                     the Apple account that notarises
+#   APPLE_APP_SPECIFIC_PASSWORD  an app-specific password for it
+#   APPLE_TEAM_ID                the developer team
+#   ANDROID_KEYSTORE             the apps' release keystore (base64)
+#   ANDROID_KEYSTORE_PASSWORD    its password
+#   ANDROID_KEY_ALIAS            the key's name in it
+#   UPDATE_KEY                   the key that signs the update list (PEM)
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, for example v0.2.0 (must match host/state.go)"
+        required: true
+      mode:
+        description: "dry-run: build only. publish: upload to a draft release."
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: host/go.mod
+
+      - name: Check the version
+        run: |
+          version=$(sed -n 's/^const version = "\(.*\)"$/\1/p' host/state.go)
+          [ "v$version" = "${{ inputs.tag }}" ] || { echo "::error::${{ inputs.tag }} does not match host/state.go ($version)"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Signing and notarisation setup
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || { echo "::error::Repository secret $name is missing"; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/unafk-release.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in MACOS_CERTIFICATE"; exit 1; }
+          xcrun notarytool store-credentials unafk-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" --keychain "$keychain" --validate >/dev/null
+          {
+            echo "UNAFK_SIGN_IDENTITY=$identity"
+            echo "UNAFK_SIGN_KEYCHAIN=$keychain"
+            echo "UNAFK_NOTARY_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+
+      - name: Android build setup
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          for name in ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS UPDATE_KEY; do
+            [ -n "${!name}" ] || { echo "::error::Repository secret $name is missing"; exit 1; }
+          done
+          mkdir -p "$RUNNER_TEMP/keys"
+          chmod 700 "$RUNNER_TEMP/keys"
+          echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/keys/release.keystore"
+          printf '%s\n' "$UPDATE_KEY" > "$RUNNER_TEMP/keys/update.key"
+          ndk=$(sed -n 's/.*ndk\/\([0-9.]*\)}"$/\1/p' env.sh)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" >/dev/null
+          # tsbridge asks for a newer Go than the host; let Go fetch it.
+          mobile=$(cd tsbridge && GOTOOLCHAIN=auto go list -m -f '{{.Version}}' golang.org/x/mobile)
+          (cd tsbridge && GOTOOLCHAIN=auto go install "golang.org/x/mobile/cmd/gomobile@$mobile" "golang.org/x/mobile/cmd/gobind@$mobile")
+          {
+            echo "JAVA_HOME=$JAVA_HOME_21_X64"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk"
+            echo "GOTOOLCHAIN=auto"
+            echo "UNAFK_KEYSTORE=$RUNNER_TEMP/keys/release.keystore"
+            echo "UNAFK_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "UNAFK_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "UNAFK_UPDATE_KEY=$RUNNER_TEMP/keys/update.key"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the release
+        run: |
+          scripts/release.sh "$VERSION"
+          spctl -a -vv -t exec build/unafk-host.app
+          xcrun stapler validate build/unafk.app
+          {
+            echo "### unafk $VERSION (${{ inputs.mode }})"
+            echo
+            echo '```'
+            cat build/release/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unafk-${{ env.VERSION }}
+          path: build/release/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload to a draft release
+        if: inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ inputs.tag }}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --verify-tag --title "unafk $VERSION" \
+              --notes "Draft. Write what changed and what was tested before publishing."
+          fi
+          [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ] || { echo "::error::$tag is already published; its files are not replaced"; exit 1; }
+          gh release upload "$tag" build/release/* --clobber
+          echo "Draft: $(gh release view "$tag" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the keys
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/keys"
+          [ -n "$UNAFK_SIGN_KEYCHAIN" ] && security delete-keychain "$UNAFK_SIGN_KEYCHAIN" 2>/dev/null || true
